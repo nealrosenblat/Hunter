@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HD_ASSETS } from './quality.js';
-import { chaseAssetsReady, chaseMap } from './chaseassets.js';
+import { chaseAssetsReady, chaseMap, releaseChaseMaps } from './chaseassets.js';
 import { lampLit } from './hdlook.js';
 
 const PROPS = ['hotdog', 'lifeguard', 'umbrella', 'surfboards', 'forklift', 'djbooth', 'speaker', 'couch', 'jeansrack', 'treadmill', 'bike', 'squatrack', 'bench', 'dumbbells', 'fern', 'reception', 'hottub', 'proteintub', 'boombox', 'desk', 'cabinet', 'chair', 'phone', 'lamp', 'cooler'];
@@ -39,6 +39,9 @@ export function loadHdAssets(maxAniso = 4) {
 /** True when every HD picture and model is in memory, including the river's (some are shared). */
 export const hdReady = () => ok && chaseAssetsReady();
 export const hdMap = (n) => maps[n] || chaseMap(n);
+
+/** Free the graphics memory of every scene picture (they stay loaded and are uploaded again when next used). */
+export function releaseHdMaps() { for (const t of Object.values(maps)) t.dispose(); releaseChaseMaps(); }
 
 const mats = new Map();
 /** A copy of a prop as a group. lamp: light it with the street lamps (outdoor chase). opts go on the material. */

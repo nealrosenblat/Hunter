@@ -9,7 +9,7 @@ import { setMaxAnisotropy } from './textures.js';
 import { loadHeads } from './heads.js';
 import { loadFigures } from './figures.js';
 import { loadChaseAssets } from './chaseassets.js';
-import { loadHdAssets } from './hdassets.js';
+import { loadHdAssets, releaseHdMaps } from './hdassets.js';
 import { newStats } from './stats.js';
 import { writeSave, clearSave, SAVE_SCENES } from './save.js';
 import { TitleScene } from './scenes/title.js';
@@ -136,7 +136,7 @@ class Game {
 
   goto(name, params = {}) {
     const def = ROUTES[name] || ROUTES.title;
-    if (this.scene) this.scene.exit();
+    if (this.scene) { this.scene.exit(); releaseHdMaps(); }
     this.timers = [];
     this.events.clear();
     this.ui.clearScene();
@@ -177,12 +177,15 @@ class Game {
     const r = this.renderer;
     const x = Math.round(fx * this.W), y = Math.round(fy * this.H);
     const w = Math.round(fw * this.W), h = Math.round(fh * this.H);
-    r.setViewport(x, y, w, h);
-    r.setScissor(x, y, w, h);
-    r.setScissorTest(true);
+    // In HD the picture goes into a buffer first. It needs the same window: three.js returns to the buffer's own after
+    // drawing shadows, and the second player's view would wipe out the first's.
+    const rt = r.getRenderTarget();
+    if (rt) { rt.viewport.set(x, y, w, h); rt.scissor.set(x, y, w, h); rt.scissorTest = true; r.setRenderTarget(rt); }
+    else { r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(true); }
     const asp = w / h;
     if (Math.abs(cam.aspect - asp) > 1e-4) { cam.aspect = asp; cam.updateProjectionMatrix(); }
     r.render(scene, cam);
+    if (rt) { rt.viewport.set(0, 0, rt.width, rt.height); rt.scissor.set(0, 0, rt.width, rt.height); rt.scissorTest = false; r.setRenderTarget(rt); }
   }
 
   async pause() {

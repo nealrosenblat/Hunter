@@ -58,6 +58,8 @@ export function disposeTree(root) {
     if (o.geometry && !o.geometry.userData.keep) o.geometry.dispose();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of mats) {
+      // shared pictures stay loaded, but their graphics memory is freed; three.js uploads them again if the next scene uses them
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (m[k]?.userData.keep) m[k].dispose();
       if (m.userData.keep) continue;
       for (const k of ['map', 'alphaMap', 'emissiveMap']) {
         if (m[k] && !m[k].userData.keep) m[k].dispose();

@@ -32,4 +32,5 @@ export function loadChaseAssets(maxAniso = 4) {
 }
 export const chaseAssetsReady = () => ok;
 export const chaseMap = (n) => maps[n];
+export const releaseChaseMaps = () => { for (const t of Object.values(maps)) t.dispose(); };
 export const carModel = (n) => cars[n];
