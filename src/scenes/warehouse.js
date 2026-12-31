@@ -21,6 +21,7 @@ const HIT_LINES = { hammer: ["It's just a flesh wound. Probably.", 'That one stu
 const DOWN_LINES = { hammer: ['Dee Dee... tell the Captain... it was the fruit cart\'s fault...'], delgado: ['Rex! Partner down! ...It\'s me. I\'m the partner.'] };
 const REVIVE_LINES = ['Get up. We have a Duke to dethrone.', 'Rub some dirt on it.', 'On your feet, partner.', 'No napping on the job.'];
 
+export const LIE_Y = 0.22;   // how high a body's middle sits when it lies on the raised, lit dance floor
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
 /** Episode 1 text and tuning. Subclasses (e.g. the Ep 2 gym) override config(). */
@@ -745,7 +746,7 @@ export class WarehouseScene extends Scene {
       body.rotation.x = Math.max(0, Math.min(1, (T - 1.0) / 0.35)) * Math.PI / 2;
       e.rig.update(dt, { pose: T < 1.0 ? 'flail' : 'lie', speed: T < 1.0 ? 0.5 : 0, noBob: true });
     }
-    body.position.y = Math.min(0.15, T * 0.3);
+    body.position.y = Math.min(0.18, T * 0.36);
     this.placeActor(e, y);
     if (T > 5) e.rig.root.visible = Math.floor(T * 12) % 2 === 0;
     if (T > 6.2) { e.gone = true; e.rig.root.removeFromParent(); }
@@ -1020,14 +1021,15 @@ export class WarehouseScene extends Scene {
       this.tweens.push({ t: 0, dur: 0.35, fn: (k) => { b.z = 80 + k * 0.7; } });
       await this.wait(0.45);
       D.yaw = 0; D.pose = 'cuff';
-      this.tweens.push({ t: 0, dur: 0.45, fn: (k) => { b.rig.body.rotation.x = -k * Math.PI / 2; b.rig.body.position.y = k * 0.15; } });
+      b.onFloor = true;
+      this.tweens.push({ t: 0, dur: 0.45, fn: (k) => { b.rig.body.rotation.x = -k * Math.PI / 2; b.rig.body.position.y = k * LIE_Y; } });
       await this.wait(0.45);
       g.audio.sfx('crunch');
       this.shakeAll(0.8);
-      b.pose = 'lie';
+      b.pose = 'lieFlat';
       await this.wait(0.5);
       g.audio.sfx('cuff');
-      this.setCut([1.6, 1.4, 79.2], [0, 0.7, 80.6]);
+      this.setCut([4.3, 1.75, 78.6], [0, 0.75, 80.2]);
       await this.say('delgado', 'Vincent Malone, you have the right to remain tacky.');
       H.pose = 'gunUp';
       this.setCut([0.2, 1.85, 76.6], [0, 1.85, 74.2]);
@@ -1253,7 +1255,7 @@ export class WarehouseScene extends Scene {
       let y = 0;
       if (ch.down) {
         r.body.rotation.x = damp(r.body.rotation.x, -Math.PI / 2, 10, dt);
-        r.body.position.y = 0.15;
+        r.body.position.y = 0.18;
       } else if (ch.diveT > 0) {
         const k = 1 - ch.diveT / 0.62;
         r.body.rotation.x = damp(r.body.rotation.x, 1.35, 18, dt);
@@ -1268,7 +1270,7 @@ export class WarehouseScene extends Scene {
     }
     const b = this.boss;
     if (!b.dead || b.pose) {
-      b.rig.update(dt, { pose: b.pose || (b.active ? (b.moving ? 'aim1' : 'aim') : 'hips'), speed: b.active && !this.cutscene ? (b.moving || 0) * 0.7 : 0, talk: this.cutscene });
+      b.rig.update(dt, { pose: b.pose || (b.active ? (b.moving ? 'aim1' : 'aim') : 'hips'), speed: b.active && !this.cutscene ? (b.moving || 0) * 0.7 : 0, talk: this.cutscene && b.pose !== 'lieFlat', noBob: !!b.onFloor });
       b.rig.root.position.set(b.x, 0, b.z);
       b.rig.root.rotation.y = b.yaw;
     }

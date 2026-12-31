@@ -2,7 +2,7 @@
 // Built on the warehouse engine: same footprint (40 x 90, doors at z=30 and z=60), new set dressing,
 // tracksuit henchmen, protein tubs instead of oil drums, and Rick Vigor, who throws dumbbells.
 import * as THREE from 'three';
-import { WarehouseScene, WAREHOUSE_CFG } from './warehouse.js';
+import { WarehouseScene, WAREHOUSE_CFG, LIE_Y } from './warehouse.js';
 import { makeSign } from '../env.js';
 import { Rig, SPECS, gymGoonSpec, M, B, box, cyl, texMat, blobShadow } from '../models.js';
 import { tex } from '../textures.js';
@@ -568,11 +568,12 @@ export class GymScene extends WarehouseScene {
       b.pose = 'flail';
       await this.wait(0.3);
       g.audio.sfx('thump');
-      this.tweens.push({ t: 0, dur: 0.5, fn: (k) => { b.rig.body.rotation.x = -k * Math.PI / 2; b.rig.body.position.y = Math.sin(k * Math.PI) * 0.5 + k * 0.15; b.z = 80 + k * 0.8; } });
+      b.onFloor = true;
+      this.tweens.push({ t: 0, dur: 0.5, fn: (k) => { b.rig.body.rotation.x = -k * Math.PI / 2; b.rig.body.position.y = Math.sin(k * Math.PI) * 0.5 + k * LIE_Y; b.z = 80 + k * 0.8; } });
       await this.wait(0.55);
       g.audio.sfx('dumbbell');
       this.shakeAll(0.8);
-      b.pose = 'lie';
+      b.pose = 'lieFlat';
       D.yaw = 0; D.pose = 'cuff';
       await this.wait(0.5);
       g.audio.sfx('cuff');

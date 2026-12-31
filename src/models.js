@@ -69,7 +69,7 @@ export const SPECS = {
     face: { lipstick: true, mouth: 'flat', lashes: true, eye: '#2f7a4a', blush: true, shadowLid: true, hairline: 11 }, gun: 'pistol',
   },
   captain: {
-    hd: true, headModel: 'captain', figure: 'captain',
+    hd: true, headModel: 'captain', tuckNeck: 0.075, figure: 'captain',
     scale: 1.0, girth: 1.22, skin: 0xc98a64, hair: 0x9a9a9a, hairStyle: 'bald',
     jacket: 0xf0efe6, shirt: 0xf0efe6, tie: 0x8a2222, pants: 0x4a4a52, shoes: 0x111111, suspenders: 0x553322,
     face: { mustache: true, brow: 'angry', mouth: 'frown', hairline: false }, gun: null,
@@ -82,13 +82,13 @@ export const SPECS = {
   },
   // ---- Episode 2: "Death Wears Leg Warmers"
   vigor: {
-    hd: true, headModel: 'vigor', figure: 'vigor',
+    hd: true, headModel: 'vigor', tuckNeck: 0.03, figure: 'vigor',
     scale: 1.1, shoulders: 1.3, skin: 0xd08a5a, hair: 0xe8c860, hairStyle: 'feathered',
     jacket: 0xd08a5a, shirt: 0x1a1a1a, pants: 0x1c2a8a, shoes: 0xffffff, legWarmers: 0xff3fa4, oneLegWarmer: true, sweatband: 0xffffff, bandInHead: true, chain: true,
     face: { mouth: 'grin', brow: 'heavy', mustache: 'thin', eye: '#2a6ab0' }, gun: 'gold',
   },
   candi: {
-    hd: true, headModel: 'candi', figure: 'candi',
+    hd: true, headModel: 'candi', tuckNeck: 0.03, figure: 'candi',
     scale: 0.95, skin: 0xf0c0a0, hair: 0xd8502a, hairStyle: 'feathered',
     jacket: 0xf0c0a0, shirt: 0x14b8b0, pants: 0x14b8b0, shoes: 0xffffff, legWarmers: 0xffd23f, sweatband: 0xff3fa4, bandInHead: true,
     face: { lipstick: true, mouth: 'smirk', lashes: true, eye: '#2a6ab0', blush: true, shadowLid: true, hairline: 11 }, gun: null,
@@ -165,7 +165,7 @@ const POSES = {
   cross: { armL: [-0.45, -1.1, 0.15], armR: [-0.45, 1.1, -0.15], elL: -1.7, elR: -1.7 },
   point: { armL: [0, 0, 0.12], armR: [-1.55, 0, 0], elL: -0.2, elR: 0 },
   slam: { armL: [-1.0, 0, 0.18], armR: [-1.0, 0, -0.18], elL: -0.3, elR: -0.3, torso: [0.35, 0, 0] },
-  raise: { armL: [-2.7, 0, 0.35], armR: [-2.7, 0, -0.35], elL: -0.3, elR: -0.3 },
+  raise: { armL: [-0.25, -0.5, 2.4], armR: [-0.25, 0.5, -2.4], elL: -0.35, elR: -0.35 },
   shrug: { armL: [-0.15, 0, 0.45], armR: [-0.15, 0, -0.45], elL: -1.5, elR: -1.5 },
   hips: { armL: [0.1, -0.9, 0.5], armR: [0.1, 0.9, -0.5], elL: -1.6, elR: -1.6 },
   holdHostage: { armL: [-1.25, 0, -0.75], armR: [-1.1, 0, 0.35], elL: -1.1, elR: -1.2 },
@@ -177,6 +177,7 @@ const POSES = {
   dive: { armL: [-2.9, 0, 0.15], armR: [-2.95, 0, -0.1], elL: 0, elR: 0, legL: 0.15, legR: -0.1 },
   diveAim: { armL: [-2.9, 0, 0.15], armR: [-2.4, 0, -0.1], elL: 0, elR: 0, legL: 0.15, legR: -0.1 },
   lie: { armL: [0, 0, 0.9], armR: [0, 0, -1.1], elL: -0.2, elR: -0.3, legL: 0.1, legR: -0.15 },
+  lieFlat: { armL: [0, 0, 0.9], armR: [0, 0, -1.1], elL: -0.1, elR: -0.15, legL: 0, legR: -0.05 },   // on a floor: nothing dips below the back
   flail: { flail: true, armL: [-1.5, 0, 0.6], armR: [-1.5, 0, -0.6], elL: -0.5, elR: -0.5 },
   wave: { armL: [0, 0, 0.12], armR: [-0.2, 0, -2.5], elL: -0.2, elR: -0.8 },
   phone: { armL: [0, 0, 0.12], armR: [-0.6, 0.6, -0.35], elL: -0.2, elR: -2.4 },
@@ -188,6 +189,47 @@ const POSES = {
   aeroClap: { armL: [-1.5, -0.5, 0], armR: [-1.5, 0.5, 0], elL: -0.6, elR: -0.6 },
   aeroFlex: { armL: [0, 0, 1.55], armR: [0, 0, -1.55], elL: -2.0, elR: -2.0 },
 };
+
+const _s1 = new THREE.Vector3(), _s2 = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _qd = new THREE.Quaternion();
+
+/** Fit the base of a sculpted neck to the body's cut edge, so that it goes down inside the collar. */
+function tuckNeck(head, R, headY, band) {
+  const g = (head.geometry = head.geometry.clone()), P = g.attributes.position, k = head.scale.x, N = R.r.length;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i) * k, y = P.getY(i) * k + head.position.y + headY, z = P.getZ(i) * k + head.position.z - R.z;
+    const n = Math.floor((Math.atan2(x, z) / (Math.PI * 2) + 1) * N) % N, d = Math.hypot(x, z);
+    const t = Math.min(1, Math.max(0, (R.y[n] + band - y) / (band * 0.8))), w = t * t * (3 - 2 * t);
+    if (!w || d < 1e-4 || (band < 0.05 && d < R.r[n])) continue;
+    const f = 1 + ((R.r[n] * 0.975) / d - 1) * w;
+    P.setXYZ(i, (x * f) / k, P.getY(i) - (0.03 * w) / k, (z * f + R.z - head.position.z) / k);
+  }
+  g.computeVertexNormals(); g.userData.keep = true;
+}
+
+/** The neck between body and sculpted head: starts just inside the body's cut edge, in the body's own skin colours, and narrows up into the head. */
+function neckMesh(fig, spec, S, J) {
+  const R = fig.collar, r1 = Math.min(fig.neckR, 0.075 * S) * 0.84, base = new THREE.Color(fig.neckColor || spec.skin);
+  if (!R) { const c = cyl(r1, r1, 0.12 * S, 16, L(base.getHex())); c.position.set(0, J.neck.y - J.hip.y + 0.01 * S, -0.02 * S); return c; }
+  const N = R.r.length, pos = [], col = [], idx = [], c = new THREE.Color();
+  const top = J.neck.y + 0.07 * S, tucked = spec.tuckNeck > 0.05, rows = [[-0.03, 0.9], [0, tucked ? 0.88 : 0.985], [0.25, tucked ? 0.8 : 0.96], [0.55, 0], [1, 0]];
+  rows.forEach(([f, k], j) => {
+    for (let i = 0; i <= N; i++) {
+      const n = i % N, a = ((n + 0.5) / N) * Math.PI * 2, y0 = R.y[n];
+      const y = f < 0 ? y0 + f * S : y0 + (top - y0) * f, m = j < 3 ? 0 : 1;
+      const r = m ? r1 + (Math.min(R.r[n], r1 * 1.2) - r1) * (1 - f) : R.r[n] * k, z = m ? R.z + (-0.02 * S - R.z) * f : R.z;
+      pos.push(Math.sin(a) * r, y - J.hip.y, z + Math.cos(a) * r);
+      if (R.col) c.setRGB(R.col[n][0] / 255, R.col[n][1] / 255, R.col[n][2] / 255, THREE.SRGBColorSpace).lerp(base, Math.max(0, f) * 0.8); else c.copy(base);
+      col.push(c.r, c.g, c.b);
+    }
+  });
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + N + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+}
 
 function limb(mat, rTop, rBot, len, seg = 6) {
   const g = new THREE.Group();
@@ -447,11 +489,8 @@ export class Rig {
     if (fig.whole) this.body.scale.setScalar(spec.bodyScale ?? rand(0.97, 1.03));
     else {
       this.buildHDHead(spec, S);
-      // a plain neck inside, so no gap shows where the sculpted head meets the body
-      const r = Math.min(fig.neckR, 0.075 * S) * 0.84;
-      const plug = cyl(r, r, 0.12 * S, 16, fig.neckColor ? L(fig.neckColor) : this.mats.skin);
-      plug.position.set(0, J.neck.y - J.hip.y + 0.01 * S, -0.02 * S);
-      this.torso.add(plug);
+      this.torso.add(neckMesh(fig, spec, S, J));
+      if (spec.tuckNeck && this.sculpt && fig.collar) tuckNeck(this.sculpt, fig.collar, headY, spec.tuckNeck);
     }
     const mkArm = (shP, elP, wrP) => {
       const sh = new THREE.Group(); sh.position.copy(rel(shP));
@@ -496,6 +535,8 @@ export class Rig {
       for (let j = 0; j < 3; j++) bind[`f${s}${j + 1}`] = bind[`i${s}${j + 1}`] = h ? joint(h.joints[j]) : el;
       bind[`th${s}`] = h ? joint(h.thumb) : el;
     }
+    for (const s of ['L', 'R']) for (let j = 1; j < 5; j++) bind[`a${s}${j}`] = bind[`arm${s}`];
+    this.shoulders = ['L', 'R'].map((s) => ({ arm: this[`arm${s}`], at: this[`arm${s}`].position.clone(), q0: new THREE.Quaternion().setFromRotationMatrix(bind[`arm${s}`]), first: BONES.indexOf(`a${s}1`) }));
     const bones = BONES.map(() => new THREE.Bone());
     for (const b of bones) b.matrixWorldAutoUpdate = false;
     const inverses = BONES.map((k) => bind[k].clone().invert());
@@ -530,7 +571,22 @@ export class Rig {
     const k = this.skin;
     this.root.updateMatrixWorld(true);
     _inv.copy(this.root.matrixWorld).invert();
-    for (let i = 0; i < k.bones.length; i++) k.bones[i].matrixWorld.multiplyMatrices(_inv, k.groups[i].matrixWorld);
+    for (let i = 0; i < k.bones.length; i++) if (k.groups[i]) k.bones[i].matrixWorld.multiplyMatrices(_inv, k.groups[i].matrixWorld);
+    // The shoulders: split the arm's turn into a swing (where it points) and a twist (about its own length). Half the
+    // swing goes at the shoulder and the twist is spread down the upper arm, so a raised arm doesn't wring the sleeve.
+    _inv.multiply(this.torso.matrixWorld);
+    for (const { arm, q0, first } of this.shoulders) {
+      const u = _s1.copy(_down).applyQuaternion(q0), v = _s2.copy(_down).applyQuaternion(arm.quaternion);
+      const swing = _qa.setFromUnitVectors(u, v);
+      const tw = _qb.copy(swing).invert().multiply(arm.quaternion).multiply(_qc.copy(q0).invert());
+      let ang = 2 * Math.atan2(tw.x * u.x + tw.y * u.y + tw.z * u.z, tw.w);
+      if (ang > Math.PI) ang -= Math.PI * 2; else if (ang < -Math.PI) ang += Math.PI * 2;
+      for (let j = 0; j < 4; j++) {
+        if (j === 0) _qc.identity().slerp(swing, 0.5);
+        else _qc.copy(swing).multiply(_qd.setFromAxisAngle(u, (ang * (j - 1)) / 3));
+        k.bones[first + j].matrixWorld.compose(arm.position, _qc.multiply(q0), _one).premultiply(_inv);
+      }
+    }
   }
 
   /**
@@ -889,7 +945,7 @@ export class Rig {
     }
     c.elL += (P.elL - c.elL) * k;
     c.elR += (P.elR - c.elR) * k;
-    const legBase = P === POSES.dive || P === POSES.diveAim || P === POSES.lie;
+    const legBase = P === POSES.dive || P === POSES.diveAim || P === POSES.lie || P === POSES.lieFlat;
     c.legL += ((P.legL ?? 0) + (legBase ? 0 : sw) - c.legL) * k;
     c.legR += ((P.legR ?? 0) - (legBase ? 0 : sw) - c.legR) * k;
     this.armL.rotation.set(c.armL[0], c.armL[1], c.armL[2]);
@@ -909,7 +965,14 @@ export class Rig {
       for (const key of ['jacket', 'pants', 'skin', 'shirt']) this.mats[key].emissive.setHex(e);
       this._flashing = on;
     }
-    if (this.skin) { this.poseHands(poseName, k); this.syncSkin(); }
+    if (this.skin) {
+      // shoulders rise and come in as the arms go up past level
+      for (const h of this.shoulders) {
+        const up = Math.max(0, _s1.copy(_down).applyQuaternion(h.arm.quaternion).y), e = up * up * (3 - 2 * up);
+        h.arm.position.set(h.at.x * (1 - 0.14 * e), h.at.y + 0.05 * e, h.at.z);
+      }
+      this.poseHands(poseName, k); this.syncSkin();
+    }
   }
 }
 

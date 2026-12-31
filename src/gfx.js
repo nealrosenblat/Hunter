@@ -83,7 +83,7 @@ export class Graphics {
     this.mode = START_MODE;
     this.forcedLines = parseInt(game.params.get('res') || '0', 10) || 0;
     this.coarse = matchMedia('(pointer: coarse)').matches;
-    this.scale = 1;      // automatic resolution scale (HD), 0.5..1
+    this.scale = 1;      // automatic resolution scale (HD), 0.6..1
     this.ft = 16;        // smoothed frame time, ms
     this.adaptT = 0;
     this.cw = 0; this.ch = 0;
@@ -159,7 +159,15 @@ export class Graphics {
     if (this.adaptT < 2) return;
     this.adaptT = 0;
     let s = this.scale;
-    if (this.ft > 24 && s > 0.5) s = Math.max(0.5, s - 0.12);
+    // If the last step down didn't make frames faster, the picture size isn't what is holding them up (a phone in
+    // Low Power Mode is capped at 30 a second, for example): put the sharpness back and leave it for a while.
+    if (this.tried) {
+      const { ft, scale } = this.tried;
+      this.tried = null;
+      if (this.ft > ft * 0.93) { this.holdT = this.holdFor = Math.min(300, (this.holdFor || 10) * 2); this.scale = scale; this.resize(true); return; }
+    }
+    if ((this.holdT = (this.holdT || 0) - 2) > 0) return;
+    if (this.ft > 24 && s > 0.6) { this.tried = { ft: this.ft, scale: s }; s = Math.max(0.6, s - 0.12); }
     else if (this.ft < 15 && s < 1) s = Math.min(1, s + 0.06);
     if (s !== this.scale) { this.scale = s; this.resize(true); }
   }

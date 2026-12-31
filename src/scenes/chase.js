@@ -59,7 +59,7 @@ class Track {
 }
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1), _q = new THREE.Quaternion();
 
 // Everything that differs between Episode 1 (the L.A. River) and Episode 2 (the Venice boardwalk).
 const EP = {
@@ -547,10 +547,12 @@ export class ChaseScene extends Scene {
   }
 
   // ------------------------------------------------------------------ car state
-  placeCar(car, s, d, psi, roll = 0, pitch = 0, extraYaw = 0) {
+  /** bank: tilt of the ground across the track. It is applied before the car's own heading, so a car that has spun round still sits flat on the slope. */
+  placeCar(car, s, d, psi, roll = 0, pitch = 0, extraYaw = 0, bank = 0) {
     const yaw = this.track.world(s, d, _v);
     car.root.position.copy(_v);
-    car.root.rotation.y = yaw + psi + extraYaw;
+    car.root.quaternion.setFromAxisAngle(UP, yaw).multiply(_q.setFromAxisAngle(FWD, bank)).multiply(_q.setFromAxisAngle(UP, psi + extraYaw));
+    car.heading = yaw + psi + extraYaw;
     car.body.rotation.z = roll;
     car.body.rotation.x = pitch;
     return yaw;
@@ -569,7 +571,7 @@ export class ChaseScene extends Scene {
   }
   breakPart(key) {
     const car = this.car, g = this.game;
-    const yaw = this.car.root.rotation.y;
+    const yaw = this.car.heading;
     const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const throwIt = (obj, side = 0) => {
       const left = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -730,7 +732,7 @@ export class ChaseScene extends Scene {
   }
   updateHud() {
     const h = this.hud, s = this.game.stats;
-    const show = this.phase !== 'intro';
+    const show = this.phase === 'drive';
     h.root.style.visibility = show ? 'visible' : 'hidden';
     this.setHud('grit', Math.max(0, Math.round(this.duke.grit)), (v) => (h.grit.style.width = v + '%'));
     this.setHud('gap', Math.max(0, Math.round(this.duke.s - this.pc.s)), (v) => (h.gap.textContent = v));
@@ -822,9 +824,10 @@ export class ChaseScene extends Scene {
 
     // ---- car visuals
     const onSlope = Math.abs(pc.d) > FLOOR ? Math.sign(pc.d) * Math.atan(pc.d < 0 ? this.track.left : SLOPE) * Math.min(1, (Math.abs(pc.d) - FLOOR) / 1.5) : 0;
-    pc.roll = damp(pc.roll, onSlope + pc.steer * 0.05 * (pc.v / 50), 8, dt);
+    pc.bank = damp(pc.bank || 0, onSlope, 8, dt);
+    pc.roll = damp(pc.roll, pc.steer * 0.05 * (pc.v / 50), 8, dt);
     pc.pitch = damp(pc.pitch, (thr - brk) * -0.025, 5, dt);
-    this.placeCar(this.car, pc.s, pc.d, pc.psi, pc.roll, pc.pitch);
+    this.placeCar(this.car, pc.s, pc.d, pc.psi, pc.roll, pc.pitch, 0, pc.bank);
     this.car.body.position.y = Math.sin(this.t * 17) * 0.015 * (pc.v / 50) + (pc.damage > 50 ? Math.sin(this.t * 23) * 0.02 : 0);
     for (let i = 0; i < 4; i++) {
       const w = this.car.wheels[i];
@@ -880,7 +883,7 @@ export class ChaseScene extends Scene {
       for (let k = n; k > Math.random(); k--) {
         const w = car.wheels[2 + (Math.random() < 0.5 ? 0 : 1)];
         w.g.getWorldPosition(_v);
-        const yaw = car.root.rotation.y, f = v * 0.45, sx = Math.sign(w.g.position.x);
+        const yaw = car.heading, f = v * 0.45, sx = Math.sign(w.g.position.x);
         const vx = Math.sin(yaw) * f + Math.cos(yaw) * sx * rand(0, 2.4), vz = Math.cos(yaw) * f - Math.sin(yaw) * sx * rand(0, 2.4);
         if (wet) {
           this.fx.soft.spawn(_v.x, _v.y - 0.2, _v.z, vx, rand(1, 3.4), vz, rand(0.25, 0.5), rand(0.28, 0.5), 0.55, 0.5, 0.47, 0.17, 5, 1.7);
@@ -930,8 +933,8 @@ export class ChaseScene extends Scene {
     const step = clamp(duke.targetD - duke.d, -7 * dt, 7 * dt);
     duke.d += step;
     duke.psi = damp(duke.psi, Math.atan2(step / Math.max(dt, 1e-4), Math.max(duke.v, 1)) * 0.8, 6, dt);
-    const roll = Math.abs(duke.d) > FLOOR ? Math.sign(duke.d) * Math.atan(duke.d < 0 ? this.track.left : SLOPE) * Math.min(1, (Math.abs(duke.d) - FLOOR) / 1.5) : 0;
-    this.placeCar(this.dukeCar, duke.s, duke.d, duke.psi, roll, 0, duke.spin);
+    const bank = Math.abs(duke.d) > FLOOR ? Math.sign(duke.d) * Math.atan(duke.d < 0 ? this.track.left : SLOPE) * Math.min(1, (Math.abs(duke.d) - FLOOR) / 1.5) : 0;
+    this.placeCar(this.dukeCar, duke.s, duke.d, duke.psi, 0, 0, duke.spin, bank);
     for (const w of this.dukeCar.wheels) w.spin.rotation.x += (duke.v / 0.34) * dt;
     // duke plows through junk (not on your tab)
     for (const o of this.obs) {
@@ -1056,7 +1059,7 @@ export class ChaseScene extends Scene {
       hit = Math.random() < (gap < 35 ? 0.85 : gap < 70 ? 0.7 : gap < 105 ? 0.5 : 0.3) - Math.min(0.2, lateral * 0.02);
       if (!hit) to.add(_v3.set(rand(-3, 3), rand(-0.5, 2), rand(-3, 3)));
     } else {
-      const yaw = this.car.root.rotation.y;
+      const yaw = this.car.heading;
       to.copy(from).add(_v3.set(Math.sin(yaw) * 90, rand(1, 4), Math.cos(yaw) * 90));
     }
     this.fx.muzzle(from);
@@ -1153,13 +1156,13 @@ export class ChaseScene extends Scene {
 
   updateCamera(dt, snap = false) {
     const pc = this.pc, cam = this.camera;
-    const yaw = this.car.root.rotation.y;
+    const yaw = this.car.heading;
     const f = _v.set(Math.sin(yaw), 0, Math.cos(yaw));
     const carP = this.car.root.position;
     let want = new THREE.Vector3(), look = new THREE.Vector3();
     switch (this.camMode) {
       case 'introDuke': {
-        const dp = this.dukeCar.root.position, dy = this.dukeCar.root.rotation.y;
+        const dp = this.dukeCar.root.position, dy = this.dukeCar.heading;
         const df = new THREE.Vector3(Math.sin(dy), 0, Math.cos(dy)), dl = new THREE.Vector3(Math.cos(dy), 0, -Math.sin(dy));
         want.copy(dp).addScaledVector(dl, -6).addScaledVector(df, 4).add(new THREE.Vector3(0, 1.4, 0));
         look.copy(dp).add(new THREE.Vector3(0, 0.9, 0));

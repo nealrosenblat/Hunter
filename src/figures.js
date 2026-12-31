@@ -39,7 +39,9 @@ const loaded = {};
 
 export const BONES = ['hips', 'torso', 'head', 'armL', 'elL', 'armR', 'elR', 'legL', 'legR',
   // hands: three joints for the middle, ring and little fingers together, three for the index finger, one for the thumb
-  'fL1', 'fL2', 'fL3', 'iL1', 'iL2', 'iL3', 'thL', 'fR1', 'fR2', 'fR3', 'iR1', 'iR2', 'iR3', 'thR'];
+  'fL1', 'fL2', 'fL3', 'iL1', 'iL2', 'iL3', 'thL', 'fR1', 'fR2', 'fR3', 'iR1', 'iR2', 'iR3', 'thR',
+  // the shoulders: half of the arm's swing, all of its swing, then two steps of its twist (see Rig.syncSkin)
+  'aL1', 'aL2', 'aL3', 'aL4', 'aR1', 'aR2', 'aR3', 'aR4'];
 
 export function loadFigures() {
   if (!HD_ASSETS) return Promise.resolve();
@@ -151,6 +153,37 @@ function skinTone(geo, map, neckY, height) {
   } catch (_) { return null; }
 }
 
+/** The edge of the cut neck, all the way round: radius, height and the body's own skin colour at each angle. */
+function neckRing(geo, map, X, Y, Z, rim, neckHalf, cutAt, height) {
+  const N = 40, U = geo.attributes.uv;
+  const zc = rim.reduce((a, i) => a + Z[i], 0) / (rim.length || 1);
+  let px = null;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(map.image, 0, 0, 512, 512);
+    px = g.getImageData(0, 0, 512, 512).data;
+  } catch (_) { /* no picture: the plain skin colour is used */ }
+  const bins = Array.from({ length: N }, () => []);
+  for (const i of rim) bins[Math.floor((Math.atan2(X[i], Z[i] - zc) / (Math.PI * 2) + 1) * N) % N].push(i);
+  const rad = (i) => Math.hypot(X[i], Z[i] - zc);
+  let r = bins.map((b) => (b.length ? Math.min(...b.map(rad)) : 0));
+  let col = bins.map((b) => {
+    if (!px) return null;
+    const f = b.map((i) => { const u = Math.min(511, Math.floor((U.getX(i) % 1) * 512)), v = Math.min(511, Math.floor((U.getY(i) % 1) * 512)), k = (v * 512 + u) * 4; return [px[k], px[k + 1], px[k + 2]]; })
+      .filter((c) => c[0] > 50 && c[0] > c[1] * 1.12 && c[1] >= c[2]);
+    return f.length ? [0, 1, 2].map((j) => f.reduce((a, c) => a + c[j], 0) / f.length) : null;
+  });
+  if (!r.some((v) => v)) return null;
+  const fill = (A) => A.map((v, i) => { for (let k = 1; !v && k < N; k++) v = A[(i + k) % N] || A[(i + N - k) % N]; return v; });
+  r = fill(r).map((v) => Math.min(v, neckHalf * 1.35));
+  if (col.some((c) => c)) col = fill(col); else col = null;
+  for (let p = 0; p < 3; p++) {
+    r = r.map((v, i) => (r[(i + N - 1) % N] + 2 * v + r[(i + 1) % N]) / 4);
+    if (col) col = col.map((v, i) => v.map((x, j) => (col[(i + N - 1) % N][j] + 2 * x + col[(i + 1) % N][j]) / 4));
+  }
+  return { z: zc * height, r: r.map((v) => v * height), y: r.map((v, i) => cutAt(zc + v * Math.cos(((i + 0.5) / N) * Math.PI * 2)) * height), col };
+}
+
 function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) {
   let mesh = null;
   root.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
@@ -165,8 +198,8 @@ function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) 
   geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
   geo.scale(1 / h0, 1 / h0, 1 / h0); // measure at unit height
   const P = geo.attributes.position;
-  const n = P.count;
-  const X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n);
+  let n = P.count;
+  let X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n);
   for (let i = 0; i < n; i++) { X[i] = P.getX(i); Y[i] = P.getY(i); Z[i] = P.getZ(i); }
 
   // Measure on a filled front silhouette (every triangle rasterised onto an x/y grid): these meshes use large,
@@ -248,12 +281,42 @@ function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) 
   const cutY = whole ? 2 : neckY - 0.012;
   const cutAt = (z) => cutY + 0.022 * (1 - smooth(-0.015, 0.02, z)) * (bare ? smooth(-0.055, -0.035, z) : 1) - 0.9 * Math.max(0, z - 0.03);
   const idx = geo.index ? geo.index.array : Array.from({ length: n }, (_, i) => i);
-  const keep = [];
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t], b2 = idx[t + 1], c = idx[t + 2];
-    if ([a, b2, c].every((i) => Y[i] <= cutAt(Z[i]))) keep.push(a, b2, c);
+  const keep = [], rim = [];
+  if (whole) keep.push(...idx);
+  else {
+    // triangles that cross the cut are split along it, so the edge is clean instead of saw-toothed
+    const names = Object.keys(geo.attributes), extra = Object.fromEntries(names.map((k) => [k, []]));
+    const nx = [], ny = [], nz = [], made = new Map();
+    const over = (i) => Y[i] - cutAt(Z[i]);
+    const split = (i, j) => {
+      const key = i < j ? `${i},${j}` : `${j},${i}`;
+      let v = made.get(key);
+      if (v !== undefined) return v;
+      const t = over(i) / (over(i) - over(j)), mix = (A) => A[i] + (A[j] - A[i]) * t;
+      v = n + nx.length; made.set(key, v); rim.push(v);
+      nx.push(mix(X)); ny.push(mix(Y)); nz.push(mix(Z));
+      for (const k of names) { const A = geo.attributes[k]; for (let c = 0; c < A.itemSize; c++) { const p = A.getComponent(i, c); extra[k].push(p + (A.getComponent(j, c) - p) * t); } }
+      return v;
+    };
+    for (let t = 0; t < idx.length; t += 3) {
+      const poly = [];
+      for (let k = 0; k < 3; k++) {
+        const i = idx[t + k], j = idx[t + (k + 1) % 3], oi = over(i) > 0, oj = over(j) > 0;
+        if (!oi) poly.push(i);
+        if (oi !== oj) poly.push(split(i, j));
+      }
+      for (let k = 2; k < poly.length; k++) keep.push(poly[0], poly[k - 1], poly[k]);
+    }
+    const join = (A, B) => { const o = new Float32Array(A.length + B.length); o.set(A); o.set(B, A.length); return o; };
+    for (const k of names) {
+      const A = geo.attributes[k], all = new Float32Array((n + nx.length) * A.itemSize);
+      for (let i = 0; i < n; i++) for (let c = 0; c < A.itemSize; c++) all[i * A.itemSize + c] = A.getComponent(i, c);
+      all.set(extra[k], n * A.itemSize);
+      geo.setAttribute(k, new THREE.BufferAttribute(all, A.itemSize));
+    }
+    X = join(X, nx); Y = join(Y, ny); Z = join(Z, nz); n += nx.length;
+    dropScraps(keep, X, Y, Z, neckY - 0.05);
   }
-  if (!whole) dropScraps(keep, X, Y, Z, neckY - 0.05);
   geo.setIndex(keep);
 
   // hands: measured in arm coordinates, with vertices at the same spot welded so the mesh's texture seams don't split it
@@ -279,6 +342,42 @@ function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) 
     const h = analyzeHand(pts, tris);
     if (!h) console.warn('hand not found', s);
     hands[s] = h && { ...h, pts, same, La, axis, med };
+  }
+
+  // How much each vertex follows its arm (0 torso .. 1 arm), then smoothed over the surface so that nothing next to
+  // each other moves apart when the arm is raised.
+  let armW = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const side = X[i] >= 0 ? 'L' : 'R', dir = tip[side].clone().sub(sh[side]).normalize();
+    if (Y[i] >= neckY) continue;
+    const ax1 = Math.abs(X[i]);
+    // Below the armpit the gap in the silhouette tells arm from body. Above it the shoulder blends across a line
+    // through the armpit, square to the arm, so wide sleeves and big shoulders move as one piece.
+    const along = (ax1 - torsoEdge) * Math.abs(dir.x) + (Y[i] - armpitY) * dir.y;
+    let wArm = smooth(-0.045, 0.045, along);
+    if (Y[i] < armpitY && ax1 < divider(Y[i], X[i] >= 0 ? 1 : -1)) wArm = Math.min(wArm, 0.3) * (1 - smooth(0, 0.035, armpitY - Y[i])) * smooth(torsoEdge - 0.03, torsoEdge + 0.01, ax1);
+    else wArm = Math.max(wArm, smooth(0.06, 0.2, ((ax1 - shoulder.x) * Math.abs(dir.x) + (Y[i] - shoulder.y) * dir.y) / sh[side].distanceTo(tip[side])) * smooth(torsoEdge - 0.01, torsoEdge + 0.02, ax1));
+    if (Y[i] >= armpitY) wArm *= smooth(torsoEdge - 0.035, torsoEdge + 0.01, ax1);
+    if (beltX && Y[i] < 0.6 && ax1 < beltX) wArm = 0;   // a tool belt that sticks out past the hips is not an arm
+    // nothing far from the arm's own line belongs to it (a trouser leg low down, say)
+    const px = ax1 - shoulder.x, py = Y[i] - shoulder.y, pt = px * Math.abs(dir.x) + py * dir.y;
+    if (Y[i] < armpitY) wArm *= 1 - smooth(0.1, 0.13, Math.hypot(px - pt * Math.abs(dir.x), py - pt * dir.y));
+    armW[i] = wArm;
+  }
+  {
+    const at = new Map(), id = new Int32Array(n);
+    for (let i = 0; i < n; i++) { const k = `${Math.round(X[i] * 2e4)},${Math.round(Y[i] * 2e4)},${Math.round(Z[i] * 2e4)}`; if (!at.has(k)) at.set(k, at.size); id[i] = at.get(k); }
+    let W = new Float32Array(at.size);
+    for (let i = 0; i < n; i++) W[id[i]] = armW[i];
+    for (let pass = 0; pass < 6; pass++) {
+      const sum = new Float32Array(W.length), cnt = new Float32Array(W.length);
+      for (let k = 0; k < keep.length; k += 3) for (let e = 0; e < 3; e++) {
+        const a = id[keep[k + e]], b2 = id[keep[k + (e + 1) % 3]];
+        sum[a] += W[b2]; cnt[a]++; sum[b2] += W[a]; cnt[b2]++;
+      }
+      W = W.map((v, i) => (cnt[i] ? (v + sum[i] / cnt[i]) / 2 : v));
+    }
+    armW = armW.map((v, i) => W[id[i]]);
   }
 
   // skin weights
@@ -314,17 +413,15 @@ function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) 
       w.forEach((e, k) => { si[i * 4 + k] = e[0]; sw[i * 4 + k] = e[1] / sum; });
       continue;
     }
-    // Below the armpit the gap in the silhouette tells arm from body. Above it the shoulder blends across a line
-    // through the armpit, square to the arm, so wide sleeves and big shoulders move as one piece.
-    const ax1 = Math.abs(X[i]);
-    const along = (ax1 - torsoEdge) * Math.abs(ax3.x) + (Y[i] - armpitY) * ax3.y;
-    let wArm = smooth(-0.045, 0.045, along);
-    if (Y[i] < armpitY && ax1 < divider(Y[i], X[i] >= 0 ? 1 : -1)) wArm = Math.min(wArm, 0.5) * (1 - smooth(0, 0.05, armpitY - Y[i]));
-    if (beltX && Y[i] < 0.6 && ax1 < beltX) wArm = 0;   // a tool belt that sticks out past the hips is not an arm
-    if (wArm > 1e-3 && Y[i] < neckY && t < 1.25) {
+    const wArm = armW[i];
+    if (wArm > 1e-3 && t < 1.25) {
       const up = side === 'L' ? B.armL : B.armR, fo = side === 'L' ? B.elL : B.elR;
       const wFore = smooth(0.4, 0.54, t);
-      w = [[B.torso, 1 - wArm], [up, wArm * (1 - wFore)], [fo, wArm * wFore]];
+      // torso, half the swing, all of the swing; then the twist comes in steps down the upper arm
+      const full = Math.max(0, 2 * wArm - 1), u = Math.min(2.999, 3 * Math.min(1, Math.max(0, (t - 0.08) / 0.36))), u0 = Math.floor(u);
+      const steps = [B[`a${side}2`], B[`a${side}3`], B[`a${side}4`], up];
+      w = [[B.torso, Math.max(0, 1 - 2 * wArm)], [B[`a${side}1`], 1 - Math.abs(2 * wArm - 1)],
+        [steps[u0], full * (1 - wFore) * (1 - u + u0)], [steps[u0 + 1], full * (1 - wFore) * (u - u0)], [fo, full * wFore]];
     } else if (Y[i] < hipY + 0.035 && (Y[i] < crotchY + 0.01 || Math.abs(X[i]) > 0.04)) {
       const leg = side === 'L' ? B.legL : B.legR;
       const wLeg = 1 - smooth(crotchY - 0.05, hipY + 0.035, Y[i]);
@@ -340,6 +437,8 @@ function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) 
   }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+
+  const collar = whole ? null : neckRing(geo, mesh.material.map, X, Y, Z, rim, neckHalf, cutAt, height);
 
   // scale everything to the character's height
   geo.scale(height, height, height);
@@ -375,5 +474,5 @@ function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) 
   if (mat.map) mat.map.anisotropy = 4;
   for (const tx of [mat.map, mat.normalMap]) if (tx) tx.userData.keep = true;
   mat.userData.keep = true;
-  return { geo, mat, joints, hand, whole, neckR: neckHalf * height, neckColor: whole ? null : skinTone(geo, src.map, neckY * height, height), raw: J };
+  return { geo, mat, joints, hand, whole, neckR: neckHalf * height, collar, neckColor: whole ? null : skinTone(geo, src.map, neckY * height, height), raw: J };
 }
