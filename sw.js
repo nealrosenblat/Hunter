@@ -1,6 +1,6 @@
 // Offline support. Network first (so you always get the newest version when online),
 // falling back to the cached copy when there's no connection.
-const CACHE = 'hammer-delgado-v14';
+const CACHE = 'hammer-delgado-v15';
 const CORE = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.module.min.js',
   'vendor/addons/postprocessing/EffectComposer.js', 'vendor/addons/postprocessing/Pass.js', 'vendor/addons/postprocessing/ShaderPass.js',

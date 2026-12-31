@@ -280,6 +280,15 @@ window.game = game;
   const first = game.params.get('scene') || 'title';
   const ep = EPISODES.find((e) => e.scenes.includes(first));
   if (ep) game.stats = newStats(ep.n);
+  // the loading screen fills as the models and pictures arrive, and never moves backwards
+  const loading = document.getElementById('loading'), bar = loading && loading.querySelector('i');
+  let shown = 3;
+  THREE.DefaultLoadingManager.onProgress = (_, done, total) => { shown = Math.max(shown, Math.min(100, (done / total) * 100)); if (bar) bar.style.width = `${shown}%`; };
   // the heroes' sculpted heads load first (they're small and local; a failure just keeps the code-built heads)
-  Promise.all([loadHeads(), loadFigures(), loadChaseAssets(game.renderer.capabilities.getMaxAnisotropy()), loadHdAssets(game.renderer.capabilities.getMaxAnisotropy())]).then(() => game.goto(first));
+  Promise.all([loadHeads(), loadFigures(), loadChaseAssets(game.renderer.capabilities.getMaxAnisotropy()), loadHdAssets(game.renderer.capabilities.getMaxAnisotropy())]).then(() => game.goto(first)).finally(() => {
+    THREE.DefaultLoadingManager.onProgress = undefined;
+    if (!loading) return;
+    // two frames: let the first (slow) picture of the scene get drawn before uncovering it
+    requestAnimationFrame(() => requestAnimationFrame(() => { loading.classList.add('done'); setTimeout(() => loading.remove(), 600); }));
+  });
 }

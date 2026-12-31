@@ -188,6 +188,15 @@ html, body {
 @keyframes blink { 50% { opacity: 0; } }
 .legal { position: absolute; bottom: 2.5vh; left: 0; right: 0; text-align: center; font-size: .7em; opacity: .6; letter-spacing: .04em; padding: 0 16px; }
 
+/* ---------- loading screen (plain HTML in index.html, so it shows before the game code runs) ---------- */
+#loading { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4em; overflow: hidden; font-size: clamp(11px, 2.1vmin, 22px); color: #fff; background: linear-gradient(180deg, #0d0626 0%, #3a0f5c 60%, #a0267f 100%); transition: opacity .5s; }
+#loading.done { opacity: 0; pointer-events: none; }
+#loading .sun { position: absolute; left: 50%; top: 45%; width: 74vmin; height: 74vmin; margin: -37vmin 0 0 -37vmin; border-radius: 50%; opacity: .55; background: linear-gradient(180deg, #ffd23f, #ff7a4a 55%, #ff3fa4); }
+#loading .logo { position: relative; }
+.load-bar { position: relative; width: min(46vw, 420px); height: 10px; border: 2px solid #fff; border-radius: 8px; overflow: hidden; background: rgba(17,5,43,.7); }
+.load-bar i { display: block; height: 100%; width: 3%; background: linear-gradient(90deg, #3ef2ff, #ff3fa4); transition: width .25s; }
+.load-text { position: relative; font-family: var(--font-display); letter-spacing: .08em; text-shadow: 2px 2px 0 #11052b; }
+
 /* ---------- opening credits ---------- */
 .credit {
   position: absolute; left: 0; right: 0; bottom: 14vh; text-align: center;
