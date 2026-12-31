@@ -3,7 +3,7 @@
 // workout tape. Miss too many and Rick Vigor gets suspicious (COVER BLOWN).
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
-import { Rig, SPECS, gymGoonSpec, M, B, box, cyl, texMat } from '../models.js';
+import { Rig, SPECS, dancerFigure, gymGoonSpec, M, B, box, cyl, texMat } from '../models.js';
 import { tex } from '../textures.js';
 import { makeSign } from '../env.js';
 import { clamp, rand, pick } from '../util.js';
@@ -216,7 +216,7 @@ export class AerobicsScene extends Scene {
       if (i % 3 === 2) spec = gymGoonSpec();
       else {
         const c = pick(LEOS);
-        spec = { ...SPECS.candi, scale: rand(0.93, 1.02), skin: pick([0xf0c0a0, 0xc58b62, 0x9a6a48, 0xe0b090]), hair: pick([0x111111, 0xd8502a, 0xf0cf72, 0x4a3020]), shirt: c, pants: pick([c, 0x222244, 0x111111]), legWarmers: pick(LEOS), sweatband: pick(LEOS), face: { ...SPECS.candi.face, lipstick: Math.random() < 0.7 }, hd: false, headModel: null, figure: null }; // class members stay classic, not Candi clones
+        spec = { ...SPECS.candi, scale: rand(0.93, 1.02), skin: pick([0xf0c0a0, 0xc58b62, 0x9a6a48, 0xe0b090]), hair: pick([0x111111, 0xd8502a, 0xf0cf72, 0x4a3020]), shirt: c, pants: pick([c, 0x222244, 0x111111]), legWarmers: pick(LEOS), sweatband: pick(LEOS), face: { ...SPECS.candi.face, lipstick: Math.random() < 0.7 }, hd: false, headModel: null, figure: null, ...dancerFigure() }; // their own figures, not Candi clones
       }
       const r = mk(spec, x, z, Math.PI);
       return { rig: r, lag: rand(0.02, 0.12), pose: 'idle', poseT: 0, faceHam: false };
@@ -463,7 +463,8 @@ export class AerobicsScene extends Scene {
   pickUpGerald() {
     this.geraldFall = null;
     this.ham.handR.add(this.gerald);
-    this.gerald.position.set(0, -0.02, 0);
+    this.ham.holding = 'R';
+    this.gerald.position.set(0, this.ham.skin ? -0.12 : -0.02, this.ham.skin ? 0.07 : 0); // real hands hold it by the grip
     this.gerald.rotation.set(Math.PI / 2, 0, 0);
   }
 

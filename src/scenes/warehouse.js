@@ -6,6 +6,7 @@ import { Rig, SPECS, goonSpec, M, B, box, cyl, crate, barrel, donut, discoBall, 
 import { tex, texR } from '../textures.js';
 import { clamp, rand, pick, damp, dampAngle, wrapAngle, resolveCircleBox, rayBox, rayCircle } from '../util.js';
 import { addCollateral } from '../stats.js';
+import { HD_ASSETS } from '../quality.js';
 
 const WEAPONS = {
   hammer: { name: 'GERALD · .44 MAGNUM', dmg: 100, interval: 0.55, mag: 6, reload: 1.7, spread: 0.015, sfx: 'magnum', cone: 0.45, knock: 9, pips: '●' },
@@ -109,8 +110,8 @@ export class WarehouseScene extends Scene {
     const s = this.scene;
     s.background = new THREE.Color(0x0c0908);
     s.fog = new THREE.Fog(0x15100c, 18, 62);
-    s.add(new THREE.HemisphereLight(0xc8b8a0, 0x2a2018, 1.25));
-    const dl = new THREE.DirectionalLight(0xffe0b0, 0.8);
+    s.add(new THREE.HemisphereLight(0xc8b8a0, 0x2a2018, HD_ASSETS ? 1.9 : 1.25)); // the sculpted faces need more fill than the blocky ones
+    const dl = new THREE.DirectionalLight(0xffe0b0, HD_ASSETS ? 1.2 : 0.8);
     dl.position.set(6, 20, 10);
     s.add(dl);
     const W = 40, D = 90, H = 8;

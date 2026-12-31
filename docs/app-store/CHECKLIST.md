@@ -52,7 +52,7 @@ Each new upload needs a higher build number: in Xcode, target **App → General 
 
 Copy the text from [`listing.md`](listing.md). Then:
 
-- **Screenshots:** drag `screenshots/iphone-*.jpg` into the **6.9" iPhone** slot and `screenshots/ipad-*.jpg` into the **13" iPad** slot. They are already the exact sizes Apple asks for (2868×1320 and 2752×2064).
+- **Screenshots:** drag `screenshots/iphone-*.jpg` into the **6.9" iPhone** slot and `screenshots/ipad-*.jpg` into the **13" iPad** slot. There are seven of each, showing the sculpted characters. They are already the exact sizes Apple asks for (2868×1320 and 2752×2064).
 - **App Privacy:** answer **"No, we do not collect data from this app."**
 - **Privacy Policy URL:** `https://nealrosenblat.github.io/Hunter/privacy.html` (served by your GitHub Pages site).
 - **Age Rating:** answer the questionnaire honestly. The game has frequent cartoon-style gun violence and references to crimes, including a murder. Expect a teen rating.

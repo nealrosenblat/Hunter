@@ -1,6 +1,6 @@
 // Offline support. Network first (so you always get the newest version when online),
 // falling back to the cached copy when there's no connection.
-const CACHE = 'hammer-delgado-v10';
+const CACHE = 'hammer-delgado-v11';
 const CORE = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.module.min.js',
   'vendor/addons/postprocessing/EffectComposer.js', 'vendor/addons/postprocessing/Pass.js', 'vendor/addons/postprocessing/ShaderPass.js',
@@ -10,6 +10,8 @@ const CORE = [
   'assets/heads/hammer.glb', 'assets/heads/delgado.glb', 'assets/heads/captain.glb', 'assets/heads/duke.glb', 'assets/heads/vigor.glb', 'assets/heads/candi.glb',
   'assets/figures/hammer.glb', 'assets/figures/delgado.glb', 'assets/figures/hammerGym.glb', 'assets/figures/delgadoGym.glb',
   'assets/figures/captain.glb', 'assets/figures/duke.glb', 'assets/figures/vigor.glb', 'assets/figures/candi.glb',
+  'assets/figures/goonLeather.glb', 'assets/figures/goonBomber.glb', 'assets/figures/goonDisco.glb', 'assets/figures/goonBlue.glb', 'assets/figures/goonZebra.glb', 'assets/figures/goonGreen.glb',
+  'assets/figures/dancerPurple.glb', 'assets/figures/dancerCoral.glb', 'assets/figures/dancerYellow.glb',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/bungee-latin-400-normal.woff2', 'fonts/courier-prime-latin-700-normal.woff2',
   'fonts/rubik-latin-500-normal.woff2', 'fonts/rubik-latin-700-normal.woff2', 'fonts/rubik-latin-900-normal.woff2',

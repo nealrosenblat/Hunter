@@ -19,8 +19,7 @@ const css = readFileSync('style.css', 'utf8').replace(/url\('(fonts\/[^']+\.woff
 const heads = Object.fromEntries(['hammer', 'delgado', 'captain', 'duke', 'vigor', 'candi']
   .filter((n) => existsSync(`assets/heads/${n}.glb`))
   .map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/heads/${n}.glb`).toString('base64')}`]));
-const figs = Object.fromEntries(['hammer', 'delgado', 'hammerGym', 'delgadoGym', 'captain', 'duke', 'vigor', 'candi']
-  .filter((n) => existsSync(`assets/figures/${n}.glb`))
+const figs = Object.fromEntries(readdirSync('assets/figures').filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4))
   .map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/figures/${n}.glb`).toString('base64')}`]));
 const headsScript = `<script>window.__HD_HEADS=${JSON.stringify(heads)};window.__HD_FIGS=${JSON.stringify(figs)};</script>\n`;
 const html = readFileSync('index.html', 'utf8')

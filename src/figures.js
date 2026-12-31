@@ -5,7 +5,9 @@
 //   1. normalises the mesh (faces +z, feet at y = 0, scaled to the character's height),
 //   2. finds the joints by measuring the mesh (neck, shoulders, elbows, wrists, hips, crotch, ankles),
 //   3. cuts the generated head off at the neck (the approved sculpted head from heads.js goes on instead),
-//   4. writes skin weights (which joint moves each vertex, blended at shoulders, elbows, hips and waist).
+//   4. finds the thumb, index finger and other fingers of each hand, so hands can grip, point and make fists,
+//   5. writes skin weights (which joint moves each vertex, blended at shoulders, elbows, hips, waist and knuckles).
+// Henchmen and the aerobics class (whole: true) keep their generated head, which turns with the neck.
 // models.js then builds the Rig's joints at the measured positions and drives a SkinnedMesh from them, so every
 // existing pose and animation works unchanged. If a body fails to load, the rig falls back to the code-built body.
 import * as THREE from 'three';
@@ -17,15 +19,26 @@ const FIGS = {
   hammer: { url: 'assets/figures/hammer.glb', height: 1.97 * 1.07 },
   delgado: { url: 'assets/figures/delgado.glb', height: 1.97 * 0.96 },
   hammerGym: { url: 'assets/figures/hammerGym.glb', height: 1.97 * 1.07 },
-  delgadoGym: { url: 'assets/figures/delgadoGym.glb', height: 1.97 * 0.96 },
+  delgadoGym: { url: 'assets/figures/delgadoGym.glb', height: 1.97 * 0.96, bare: true },
   captain: { url: 'assets/figures/captain.glb', height: 1.97 * 1.0 },
   duke: { url: 'assets/figures/duke.glb', height: 1.97 * 1.05 },
-  vigor: { url: 'assets/figures/vigor.glb', height: 1.97 * 1.1 },
-  candi: { url: 'assets/figures/candi.glb', height: 1.97 * 0.95 },
+  vigor: { url: 'assets/figures/vigor.glb', height: 1.97 * 1.1, bare: true },
+  candi: { url: 'assets/figures/candi.glb', height: 1.97 * 0.95, bare: true },
+  goonLeather: { url: 'assets/figures/goonLeather.glb', height: 1.97 * 1.0, whole: true },
+  goonBomber: { url: 'assets/figures/goonBomber.glb', height: 1.97 * 0.98, whole: true },
+  goonDisco: { url: 'assets/figures/goonDisco.glb', height: 1.97 * 1.03, whole: true },
+  goonBlue: { url: 'assets/figures/goonBlue.glb', height: 1.97 * 1.02, whole: true },
+  goonZebra: { url: 'assets/figures/goonZebra.glb', height: 1.97 * 1.07, whole: true },
+  dancerPurple: { url: 'assets/figures/dancerPurple.glb', height: 1.97 * 0.95, whole: true },
+  dancerCoral: { url: 'assets/figures/dancerCoral.glb', height: 1.97 * 0.93, whole: true },
+  dancerYellow: { url: 'assets/figures/dancerYellow.glb', height: 1.97 * 0.92, whole: true },
+  goonGreen: { url: 'assets/figures/goonGreen.glb', height: 1.97 * 0.99, whole: true },
 };
 const loaded = {};
 
-export const BONES = ['hips', 'torso', 'head', 'armL', 'elL', 'armR', 'elR', 'legL', 'legR'];
+export const BONES = ['hips', 'torso', 'head', 'armL', 'elL', 'armR', 'elR', 'legL', 'legR',
+  // hands: three joints for the middle, ring and little fingers together, three for the index finger, one for the thumb
+  'fL1', 'fL2', 'fL3', 'iL1', 'iL2', 'iL3', 'thL', 'fR1', 'fR2', 'fR3', 'iR1', 'iR2', 'iR3', 'thR'];
 
 export function loadFigures() {
   if (!HD_ASSETS) return Promise.resolve();
@@ -33,7 +46,7 @@ export function loadFigures() {
   const inline = (typeof window !== 'undefined' && window.__HD_FIGS) || {};
   return Promise.all(Object.entries(FIGS).map(([name, f]) => new Promise((resolve) => {
     loader.load(inline[name] || f.url, (gltf) => {
-      try { loaded[name] = analyze(gltf.scene, f.height); } catch (e) { console.warn('figure', name, e); }
+      try { loaded[name] = analyze(gltf.scene, f.height, f); } catch (e) { console.warn('figure', name, e); }
       resolve();
     }, undefined, () => resolve()); // a missing body just keeps the code-built one
   })));
@@ -43,7 +56,101 @@ export function figure(name) { return loaded[name] || null; }
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-function analyze(root, height) {
+/**
+ * Measure one hand. Coordinates: t runs along the arm (0 = shoulder, ~1 = fingertips), z is forward (thumb and
+ * index side) and m is the distance towards the body (the way the palm faces). The thumb and fingers are found as
+ * the separate pieces left when the hand is sliced off at increasing t.
+ */
+function analyzeHand(pts, tris) {
+  const ids = [...new Set(tris)].filter((i) => pts[i].t > 0.8);
+  if (ids.length < 40) return null;
+  const pieces = (tc) => {
+    const up = new Map();
+    const find = (a) => { while (up.get(a) !== a) { up.set(a, up.get(up.get(a))); a = up.get(a); } return a; };
+    for (const i of ids) if (pts[i].t > tc) up.set(i, i);
+    for (let k = 0; k < tris.length; k += 3) {
+      const v = [tris[k], tris[k + 1], tris[k + 2]].filter((i) => up.has(i));
+      for (let j = 1; j < v.length; j++) up.set(find(v[j]), find(v[0]));
+    }
+    const out = new Map();
+    for (const i of up.keys()) { const r = find(i); if (!out.has(r)) out.set(r, []); out.get(r).push(i); }
+    return [...out.values()].filter((c) => c.length > 5);
+  };
+  const top = (c) => c.reduce((a, i) => Math.max(a, pts[i].t), 0);
+  const mean = (c, k) => c.reduce((a, i) => a + pts[i][k], 0) / c.length;
+  const end = top(ids);
+  let thumb = null, thumbT = 0, fingers = null, webT = 0;
+  for (let tc = 0.84; tc < end - 0.03; tc += 0.004) {
+    let ps = pieces(tc);
+    if (!thumb && ps.length === 2) {
+      const c = ps.sort((a, b) => top(a) - top(b))[0];
+      if (top(c) < end - 0.04) { thumb = new Set(c); thumbT = tc; }
+    }
+    if (thumb) ps = ps.filter((c) => !thumb.has(c[0]));
+    if (ps.length >= 3) { fingers = ps.sort((a, b) => mean(b, 'z') - mean(a, 'z')); webT = tc; break; }
+  }
+  if (!fingers) {
+    // some hands have fingers that touch, so they never come apart: place the knuckles by proportion instead
+    if (!thumb) return null;
+    webT = end - 0.108;
+  }
+  // the index finger may still be joined to its neighbour at the first slice where the others part
+  for (let tc = webT; fingers && tc < webT + 0.05 && fingers.length < 4; tc += 0.004) {
+    const ps = pieces(tc).filter((c) => !thumb || !thumb.has(c[0]));
+    if (ps.length >= 4) fingers = ps.sort((a, b) => mean(b, 'z') - mean(a, 'z'));
+  }
+  const zs = (c, f) => c.reduce((a, i) => f(a, pts[i].z), f === Math.max ? -9 : 9);
+  const knuckle = webT - 0.022;
+  const fingerIds = ids.filter((i) => !thumb || !thumb.has(i));
+  const mid = (t) => { const c = fingerIds.filter((i) => Math.abs(pts[i].t - t) < 0.014); return c.length ? mean(c, 'm') : 0; };
+  const len = end - knuckle;
+  const joints = [0, 0.42, 0.7].map((f) => { const t = knuckle + len * f; return { t, m: mid(t), z: 0 }; });
+  const palm = ids.filter((i) => Math.abs(pts[i].t - (knuckle - 0.015)) < 0.02 && !(thumb && thumb.has(i)));
+  const z0 = zs(palm, Math.min), z1 = zs(palm, Math.max);
+  const zSplit = fingers ? (zs(fingers[0], Math.min) + zs(fingers[1], Math.max)) / 2 : z1 - (z1 - z0) * 0.27;
+  for (const j of joints) j.z = (z0 + z1) / 2;
+  const inner = palm.filter((i) => Math.abs(pts[i].z - (z0 + z1) / 2) < (z1 - z0) * 0.3).reduce((a, i) => Math.max(a, pts[i].m), -9);
+  const tb = thumb ? [...thumb].filter((i) => pts[i].t < thumbT + 0.02) : [];
+  return { knuckle, joints, zSplit, thumb, thumbT, end, palm: { t: knuckle - 0.01, m: inner, z: (z0 + z1) / 2 },
+    thumbAt: tb.length ? { t: thumbT, m: mean(tb, 'm'), z: mean(tb, 'z') } : null };
+}
+
+/** Remove loose bits of chin and beard left floating after the head is cut off: pieces that lie wholly above yMin. */
+function dropScraps(keep, X, Y, Z, yMin) {
+  const at = new Map(), up = [];
+  const id = (i) => { const k = `${Math.round(X[i] * 2e4)},${Math.round(Y[i] * 2e4)},${Math.round(Z[i] * 2e4)}`; let v = at.get(k); if (v === undefined) { v = up.length; up.push(v); at.set(k, v); } return v; };
+  const find = (a) => { while (up[a] !== a) { up[a] = up[up[a]]; a = up[a]; } return a; };
+  const v = keep.map(id);
+  for (let t = 0; t < v.length; t += 3) { up[find(v[t + 1])] = find(v[t]); up[find(v[t + 2])] = find(v[t]); }
+  const low = new Map();
+  keep.forEach((i, k) => { const r = find(v[k]); low.set(r, Math.min(low.get(r) ?? 9, Y[i])); });
+  let n = 0;
+  for (let t = 0; t < v.length; t += 3) if (low.get(find(v[t])) < yMin) { keep[n++] = keep[t]; keep[n++] = keep[t + 1]; keep[n++] = keep[t + 2]; }
+  keep.length = n;
+}
+
+/** Average colour of the body's texture around the base of the neck. */
+function skinTone(geo, map, neckY, height) {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(map.image, 0, 0, 256, 256);
+    const px = g.getImageData(0, 0, 256, 256).data, P = geo.attributes.position, U = geo.attributes.uv;
+    const found = [];
+    for (let i = 0; i < P.count; i++) {
+      const y = P.getY(i);
+      if (y > neckY + 0.005 * height || y < neckY - 0.03 * height || Math.abs(P.getX(i)) > 0.035 * height || P.getZ(i) < 0) continue;
+      const u = Math.min(255, Math.floor((U.getX(i) % 1) * 256)), v = Math.min(255, Math.floor((U.getY(i) % 1) * 256)), k = (v * 256 + u) * 4;
+      const r = px[k], gr = px[k + 1], b = px[k + 2];
+      if (r > 90 && r > gr * 1.12 && gr > b) found.push([r, gr, b]);       // skin, not shirt, tie or shadow
+    }
+    if (found.length < 5) return null;
+    const m = [0, 1, 2].map((j) => found.map((f) => f[j]).sort((a, b) => a - b)[found.length >> 1]);
+    return (m[0] << 16) | (m[1] << 8) | m[2];
+  } catch (_) { return null; }
+}
+
+function analyze(root, height, { whole = false, bare = false } = {}) {
   let mesh = null;
   root.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
   if (!mesh) throw new Error('no mesh');
@@ -100,6 +207,15 @@ function analyze(root, height) {
   }
   const shoulder = { y: Math.max(armpitY + 0.05, neckY - 0.055), x: torsoEdge + 0.008 };
   const torsoHalf = width(armpitY - 0.04);
+  /** where the body ends and the arm begins on a row below the armpit (the gap between them) */
+  const divider = (y, side) => {
+    const yi = Math.max(0, Math.floor(y * G)), at = (k) => k < C - 1 && sil[yi * G + C + side * k];
+    let k = Math.round((y < crotchY + 0.02 ? hipX : 0) * G);   // below the crotch, start from the middle of the leg
+    while (at(k)) k++;
+    let gap = k; while (gap < C - 1 && !at(gap)) gap++;
+    const e = (k + Math.min(3, (gap - k) / 2)) * cell, guess = torsoEdge + (armpitY - y) * 0.3;
+    return y > crotchY && e > guess + 0.06 ? guess : e;
+  };
 
   // hand tips: the outermost points of each arm, below the shoulders
   const tip = { L: new THREE.Vector3(), R: new THREE.Vector3() };
@@ -127,14 +243,42 @@ function analyze(root, height) {
   }
 
   // cut the generated head off at the neck (the sculpted head goes on top)
-  const cutY = neckY - 0.012;
+  // (lower towards the front, to leave no chin behind; higher at the back and sides for clothes with a collar)
+  const cutY = whole ? 2 : neckY - 0.012;
+  const cutAt = (z) => cutY + 0.022 * (1 - smooth(-0.015, 0.02, z)) * (bare ? smooth(-0.055, -0.035, z) : 1) - 0.9 * Math.max(0, z - 0.03);
   const idx = geo.index ? geo.index.array : Array.from({ length: n }, (_, i) => i);
   const keep = [];
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t], b2 = idx[t + 1], c = idx[t + 2];
-    if (Math.max(Y[a], Y[b2], Y[c]) <= cutY) keep.push(a, b2, c);
+    if ([a, b2, c].every((i) => Y[i] <= cutAt(Z[i]))) keep.push(a, b2, c);
   }
+  if (!whole) dropScraps(keep, X, Y, Z, neckY - 0.05);
   geo.setIndex(keep);
+
+  // hands: measured in arm coordinates, with vertices at the same spot welded so the mesh's texture seams don't split it
+  const hands = {};
+  for (const s of ['L', 'R']) {
+    const axis = tip[s].clone().sub(sh[s]), La = axis.length(); axis.divideScalar(La);
+    const med = new THREE.Vector3(axis.y, -axis.x, 0).multiplyScalar(s === 'L' ? 1 : -1);
+    const pts = {}, weld = new Map(), same = {};
+    const q = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      if ((s === 'L') !== (X[i] >= 0) || Math.abs(X[i]) < torsoHalf) continue;
+      q.set(X[i], Y[i], Z[i]).sub(sh[s]);
+      const t = q.dot(axis) / La;
+      if (t < 0.7 || t > 1.25) continue;
+      const p = { t, z: Z[i], m: q.dot(med) };
+      if (Math.abs(p.m) > 0.09 || Math.abs(p.z) > 0.13) continue;
+      const key = `${Math.round(X[i] * 2e4)},${Math.round(Y[i] * 2e4)},${Math.round(Z[i] * 2e4)}`;
+      if (!weld.has(key)) weld.set(key, i);
+      pts[i] = p; same[i] = weld.get(key);
+    }
+    const tris = [];
+    for (let k = 0; k < keep.length; k += 3) if (pts[keep[k]] && pts[keep[k + 1]] && pts[keep[k + 2]]) tris.push(same[keep[k]], same[keep[k + 1]], same[keep[k + 2]]);
+    const h = analyzeHand(pts, tris);
+    if (!h) console.warn('hand not found', s);
+    hands[s] = h && { ...h, pts, same, La, axis, med };
+  }
 
   // skin weights
   const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
@@ -149,13 +293,36 @@ function analyze(root, height) {
     const La = ax3.length(); ax3.multiplyScalar(1 / La);
     d.subVectors(v, sh[side]);
     const t = d.dot(ax3) / La;
-    const r = d.addScaledVector(ax3, -t * La).length();
-    const rMax = t > 0.8 ? 0.06 : 0.085;
-    if (t > -0.06 && t < 1.12 && r < rMax && (t > 0.18 || Y[i] > shoulder.y - 0.06)) {
+    const H = hands[side], hp = H && H.pts[i];
+    if (hp && t > 0.8) {
+      // hand: palm on the forearm, fingers and thumb on their own joints
+      const fo = side === 'L' ? B.elL : B.elR;
+      const J3 = H.joints;
+      if (H.thumb && H.thumb.has(H.same[i])) {
+        const wt = smooth(H.thumbT, H.thumbT + 0.02, t);
+        w = [[fo, 1 - wt], [B['th' + side], wt]];
+      } else {
+        const k1 = smooth(J3[0].t - 0.018, J3[0].t + 0.018, t), k2 = smooth(J3[1].t - 0.013, J3[1].t + 0.013, t), k3 = smooth(J3[2].t - 0.01, J3[2].t + 0.01, t);
+        const chain = [k1 * (1 - k2), k1 * k2 * (1 - k3), k1 * k2 * k3];
+        const wi = smooth(H.zSplit - 0.002, H.zSplit + 0.002, Z[i]);
+        w = [[fo, 1 - k1]];
+        chain.forEach((c, k) => w.push([B[`i${side}${k + 1}`], c * wi], [B[`f${side}${k + 1}`], c * (1 - wi)]));
+      }
+      w = w.filter((e) => e[1] > 1e-3).sort((p, q) => q[1] - p[1]).slice(0, 4);
+      const sum = w.reduce((a, e) => a + e[1], 0) || 1;
+      w.forEach((e, k) => { si[i * 4 + k] = e[0]; sw[i * 4 + k] = e[1] / sum; });
+      continue;
+    }
+    // Below the armpit the gap in the silhouette tells arm from body. Above it the shoulder blends across a line
+    // through the armpit, square to the arm, so wide sleeves and big shoulders move as one piece.
+    const ax1 = Math.abs(X[i]);
+    const along = (ax1 - torsoEdge) * Math.abs(ax3.x) + (Y[i] - armpitY) * ax3.y;
+    let wArm = smooth(-0.045, 0.045, along);
+    if (Y[i] < armpitY && ax1 < divider(Y[i], X[i] >= 0 ? 1 : -1)) wArm = Math.min(wArm, 0.5) * (1 - smooth(0, 0.05, armpitY - Y[i]));
+    if (wArm > 1e-3 && Y[i] < neckY && t < 1.25) {
       const up = side === 'L' ? B.armL : B.armR, fo = side === 'L' ? B.elL : B.elR;
-      const wTorso = 1 - smooth(-0.06, 0.2, t);
       const wFore = smooth(0.4, 0.54, t);
-      w = [[B.torso, wTorso], [up, (1 - wTorso) * (1 - wFore)], [fo, (1 - wTorso) * wFore]];
+      w = [[B.torso, 1 - wArm], [up, wArm * (1 - wFore)], [fo, wArm * wFore]];
     } else if (Y[i] < hipY + 0.035 && (Y[i] < crotchY + 0.01 || Math.abs(X[i]) > 0.04)) {
       const leg = side === 'L' ? B.legL : B.legR;
       const wLeg = 1 - smooth(crotchY - 0.05, hipY + 0.035, Y[i]);
@@ -181,9 +348,23 @@ function analyze(root, height) {
     legR: new THREE.Vector3(-hipX * height, hipY * height, 0),
     ankleL: new THREE.Vector3(ankleX * height, 0.05 * height, 0),
     ankleR: new THREE.Vector3(-ankleX * height, 0.05 * height, 0),
-    neck: new THREE.Vector3(0, cutY * height, 0),
+    neck: new THREE.Vector3(0, (neckY - 0.012) * height, 0),
     shL: S(sh.L), shR: S(sh.R), elL: S(elbow.L), elR: S(elbow.R), wrL: S(wrist.L), wrR: S(wrist.R),
   };
+  // hand joints in the forearm's own space (x across the palm, -y along the forearm, z towards the thumb side)
+  const hand = {};
+  for (const s of ['L', 'R']) {
+    const h = hands[s];
+    if (!h) continue;
+    const el = joints[`el${s}`], dir = joints[`wr${s}`].clone().sub(el).normalize();
+    const toLocal = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir).invert();
+    const at = (p) => {
+      const q = sh[s].clone().addScaledVector(h.axis, p.t * h.La).addScaledVector(h.med, p.m);
+      q.z = p.z;
+      return q.multiplyScalar(height).sub(el).applyQuaternion(toLocal);
+    };
+    hand[s] = { joints: h.joints.map(at), thumb: at(h.thumbAt || h.palm), palm: at(h.palm) };
+  }
   geo.computeBoundingSphere();
   geo.userData.keep = true;
   const src = mesh.material;
@@ -192,5 +373,5 @@ function analyze(root, height) {
   if (mat.map) mat.map.anisotropy = 4;
   for (const tx of [mat.map, mat.normalMap]) if (tx) tx.userData.keep = true;
   mat.userData.keep = true;
-  return { geo, mat, joints, raw: J };
+  return { geo, mat, joints, hand, whole, neckR: neckHalf * height, neckColor: whole ? null : skinTone(geo, src.map, neckY * height, height), raw: J };
 }

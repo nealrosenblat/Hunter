@@ -84,13 +84,13 @@ export const SPECS = {
   vigor: {
     hd: true, headModel: 'vigor', figure: 'vigor',
     scale: 1.1, shoulders: 1.3, skin: 0xd08a5a, hair: 0xe8c860, hairStyle: 'feathered',
-    jacket: 0xd08a5a, shirt: 0x1a1a1a, pants: 0x1c2a8a, shoes: 0xffffff, legWarmers: 0xff3fa4, oneLegWarmer: true, sweatband: 0xffffff, chain: true,
+    jacket: 0xd08a5a, shirt: 0x1a1a1a, pants: 0x1c2a8a, shoes: 0xffffff, legWarmers: 0xff3fa4, oneLegWarmer: true, sweatband: 0xffffff, bandInHead: true, chain: true,
     face: { mouth: 'grin', brow: 'heavy', mustache: 'thin', eye: '#2a6ab0' }, gun: 'gold',
   },
   candi: {
     hd: true, headModel: 'candi', figure: 'candi',
     scale: 0.95, skin: 0xf0c0a0, hair: 0xd8502a, hairStyle: 'feathered',
-    jacket: 0xf0c0a0, shirt: 0x14b8b0, pants: 0x14b8b0, shoes: 0xffffff, legWarmers: 0xffd23f, sweatband: 0xff3fa4,
+    jacket: 0xf0c0a0, shirt: 0x14b8b0, pants: 0x14b8b0, shoes: 0xffffff, legWarmers: 0xffd23f, sweatband: 0xff3fa4, bandInHead: true,
     face: { lipstick: true, mouth: 'smirk', lashes: true, eye: '#2a6ab0', blush: true, shadowLid: true, hairline: 11 }, gun: null,
   },
   delgadoGym: {
@@ -125,20 +125,36 @@ const GYM_LOOKS = [
   { jacket: 0x0f6a5a, shirt: 0xffffff, pants: 0x0f6a5a, hairStyle: 'cap', capColor: 0xff3fa4, stripes: true, face: { shades: true, mouth: 'smirk' } },
   { jacket: 0xd08a5a, shirt: 0x14b8b0, pants: 0x14b8b0, hairStyle: 'buzz', sweatband: 0xffd23f, legWarmers: 0xff3fa4, face: { mouth: 'flat', brow: 'heavy' }, shoulders: 1.25 },
 ];
+// HD henchmen: a few generated characters (figures.js), dealt out in turn so neighbours don't match
+const deal = (names) => {
+  let deck = [];
+  return () => {
+    const last = deck.last;
+    if (!deck.length) { deck = names.filter((n) => n !== last).sort(() => Math.random() - 0.5); if (last) deck.unshift(last); }
+    const n = deck.pop(); deck.last = n;
+    return n;
+  };
+};
+const nextGoon = deal(['goonLeather', 'goonBomber', 'goonDisco']);
+const nextGymGoon = deal(['goonBlue', 'goonZebra', 'goonGreen']);
+const nextDancer = deal(['dancerPurple', 'dancerCoral', 'dancerYellow']);
+const hdGoon = (next) => { if (!HD_ASSETS) return {}; const f = next(); return figure(f) ? { hd: true, figure: f } : {}; };
+/** The aerobics class: their HD figure, or {} to keep the classic look. */
+export const dancerFigure = () => hdGoon(nextDancer);
 /** Henchmen in tracksuits and tank tops for Rick Vigor's gym. */
 export function gymGoonSpec() {
   const look = pick(GYM_LOOKS);
   const skin = pick([0xe0b090, 0xc58b62, 0x9a6a48, 0x7a4e34, 0xf0c8a8]);
   const hair = pick([0x111111, 0x2a1a10, 0x4a3020, 0xd8b860]);
   const sk = look.jacket === 0xd08a5a ? { jacket: skin } : {};
-  return { scale: rand(0.98, 1.08), girth: rand(0.95, 1.1), skin, hair, shoes: 0xffffff, gun: 'pistol', ...look, ...sk, face: { ...look.face } };
+  return { scale: rand(0.98, 1.08), girth: rand(0.95, 1.1), skin, hair, shoes: 0xffffff, gun: 'pistol', ...look, ...sk, face: { ...look.face }, ...hdGoon(nextGymGoon) };
 }
 
 export function goonSpec() {
   const look = pick(GOON_LOOKS);
   const skin = pick([0xe0b090, 0xc58b62, 0x9a6a48, 0x7a4e34, 0xf0c8a8]);
   const hair = pick([0x111111, 0x2a1a10, 0x4a3020, 0x6a5040]);
-  return { scale: rand(0.96, 1.06), girth: rand(0.95, 1.12), skin, hair, shoes: 0x111111, gun: 'pistol', ...look, face: { ...look.face } };
+  return { scale: rand(0.96, 1.06), girth: rand(0.95, 1.12), skin, hair, shoes: 0x111111, gun: 'pistol', ...look, face: { ...look.face }, ...hdGoon(nextGoon) };
 }
 
 const POSES = {
@@ -209,10 +225,44 @@ const ell = (rx, ry, rz, mat, wseg = 20, hseg = 14) => {
   return m;
 };
 /** Torso profile (radius, height) from waist to shoulders, revolved and then squashed to an ellipse. */
+/** A sweatband that follows a sculpted head: measures the head all the way round at height y (0..1). */
+function bandGeo(head, y, half = 0.034) {
+  const N = 48, P = head.attributes.position, tilt = 0.12;
+  const bins = Array.from({ length: N }, () => []);
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), z = P.getZ(i);
+    if (Math.abs(P.getY(i) - (y + z * tilt)) > half) continue;
+    bins[Math.floor(((Math.atan2(z, x) / (Math.PI * 2)) + 1) * N) % N].push(Math.hypot(x, z));
+  }
+  let r = bins.map((b) => (b.sort((p, q) => p - q), b.length ? b[Math.floor((b.length - 1) * 0.85)] : 0));
+  r = r.map((v, i) => { for (let k = 1; !v && k < N; k++) v = r[(i + k) % N]; return v; });
+  for (let pass = 0; pass < 3; pass++) r = r.map((v, i) => (r[(i + N - 1) % N] + v * 2 + r[(i + 1) % N]) / 4);
+  const ring = [[-1, -0.012], [-0.92, 0.006], [-0.4, 0.013], [0.4, 0.013], [0.92, 0.006], [1, -0.012]];
+  const pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const a = ((i % N) + 0.5) / N * Math.PI * 2;
+    for (const [v, out] of ring) { const q = r[i % N] + out, z = Math.sin(a) * q; pos.push(Math.cos(a) * q, y + z * tilt + v * half, z); }
+  }
+  const W = ring.length;
+  for (let i = 0; i < N; i++) for (let j = 0; j < W - 1; j++) { const a = i * W + j, b = a + W; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
 function torsoGeo(key, prof) {
   return G('torso' + key, () => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 24));
 }
 const shade = (hex, f) => { const c = new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); };
+
+// How closed each hand is in a pose, [left, right]: 0 flat, 1 a fist. 'point' puts the index finger out.
+// A hand holding a gun always grips it.
+const RELAXED = 0.22;
+const HANDS = {
+  aim: [0.6, 0.9], aim1: [RELAXED, 0.9], cross: [0.35, 0.35], point: [RELAXED, 'point'], slam: [1, 1], shrug: [0, 0], hips: [0.4, 0.4],
+  raise: [0, 0], wave: [RELAXED, 0], holdHostage: [0.7, 0.9], elbow: [1, 1], cuff: [0.7, 0.7], kick: [1, 1], carry: [0.5, 0.5], phone: [RELAXED, 0.85],
+  flail: [0.1, 0.1], dive: [0.1, 0.1], diveAim: [0.1, 0.9], aeroUp: [0, 0], aeroLeft: [0, 0], aeroRight: [0, 0], aeroDown: [0, 0], aeroClap: [0.05, 0.05], aeroFlex: [1, 1],
+};
+const FIST = [1.25, 1.6, 0.9];      // knuckle, middle joint, fingertip joint (radians) when fully closed
 
 export class Rig {
   constructor(spec) {
@@ -230,7 +280,7 @@ export class Rig {
     });
     if (HD_ASSETS && spec.hd) {
       const fig = spec.figure ? figure(spec.figure) : null;
-      if (fig) this.buildSkinned(spec, fig, S);
+      if (fig) this.buildSkinned(spec, fig, fig.whole ? 1 : S);
       else this.buildHD(spec, S, W, SH);
       this.finishRig(spec, S);
       if (this.skin) this.syncSkin();
@@ -391,10 +441,18 @@ export class Rig {
     this.torso = new THREE.Group(); this.hips.add(this.torso);
     this.head = new THREE.Group();
     // the sculpted head's short neck stub tucks into the body's neck (its chin lands where the generated chin was)
-    const headY = J.neck.y + 0.075 * S - (spec.headDrop ?? 0.055) * S;
+    const headY = fig.whole ? J.neck.y : J.neck.y + 0.075 * S - (spec.headDrop ?? 0.055) * S;
     this.head.position.set(0, headY - J.hip.y, 0);
     this.torso.add(this.head);
-    this.buildHDHead(spec, S);
+    if (fig.whole) this.body.scale.setScalar(spec.bodyScale ?? rand(0.97, 1.03));
+    else {
+      this.buildHDHead(spec, S);
+      // a plain neck inside, so no gap shows where the sculpted head meets the body
+      const r = Math.min(fig.neckR, 0.075 * S) * 0.84;
+      const plug = cyl(r, r, 0.12 * S, 16, fig.neckColor ? L(fig.neckColor) : this.mats.skin);
+      plug.position.set(0, J.neck.y - J.hip.y + 0.01 * S, -0.02 * S);
+      this.torso.add(plug);
+    }
     const mkArm = (shP, elP, wrP) => {
       const sh = new THREE.Group(); sh.position.copy(rel(shP));
       const el = new THREE.Group(); el.position.set(0, -shP.distanceTo(elP), 0); sh.add(el);
@@ -405,6 +463,24 @@ export class Rig {
     const aL = mkArm(J.shL, J.elL, J.wrL), aR = mkArm(J.shR, J.elR, J.wrR);
     this.armL = aL.sh; this.elL = aL.el; this.armR = aR.sh; this.elR = aR.el;
     this.handL = aL.hand; this.handR = aR.hand;
+    // finger joints; anything held sits in the palm, just behind the knuckles
+    this.fingers = {};
+    const fingerGroups = {};
+    for (const s of ['L', 'R']) {
+      const h = fig.hand[s], el = s === 'L' ? this.elL : this.elR, pivot = s === 'L' ? this.handL : this.handR;
+      const chain = (k) => [0, 1, 2].reduce((par, j) => {
+        const g = new THREE.Group();
+        if (h) g.position.copy(h.joints[j]).sub(j ? h.joints[j - 1] : new THREE.Vector3());
+        par.add(g); fingerGroups[`${k}${s}${j + 1}`] = g;
+        return g;
+      }, el);
+      chain('f'); chain('i');
+      const th = (fingerGroups[`th${s}`] = new THREE.Group());
+      if (h) { th.position.copy(h.thumb); pivot.position.copy(h.palm); pivot.position.x += (s === 'L' ? -1 : 1) * 0.02 * S; }
+      el.add(th);
+      const g = fingerGroups;
+      this.fingers[s] = { f: [g[`f${s}1`], g[`f${s}2`], g[`f${s}3`]], i: [g[`i${s}1`], g[`i${s}2`], g[`i${s}3`]], th, close: RELAXED, index: RELAXED };
+    }
 
     // bind pose: each bone at its measured joint, limbs pointing the way they point in the A-pose
     const limb = (from, to) => new THREE.Matrix4().compose(from, _q2.setFromUnitVectors(_down, to.clone().sub(from).normalize()).clone(), new THREE.Vector3(1, 1, 1));
@@ -414,6 +490,12 @@ export class Rig {
       armL: limb(J.shL, J.elL), elL: limb(J.elL, J.wrL), armR: limb(J.shR, J.elR), elR: limb(J.elR, J.wrR),
       legL: limb(J.legL, J.ankleL), legR: limb(J.legR, J.ankleR),
     };
+    for (const s of ['L', 'R']) {
+      const el = bind[`el${s}`], h = fig.hand[s];
+      const joint = (v) => el.clone().multiply(at(v));
+      for (let j = 0; j < 3; j++) bind[`f${s}${j + 1}`] = bind[`i${s}${j + 1}`] = h ? joint(h.joints[j]) : el;
+      bind[`th${s}`] = h ? joint(h.thumb) : el;
+    }
     const bones = BONES.map(() => new THREE.Bone());
     for (const b of bones) b.matrixWorldAutoUpdate = false;
     const inverses = BONES.map((k) => bind[k].clone().invert());
@@ -423,9 +505,24 @@ export class Rig {
     sm.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
     sm.frustumCulled = false;
     this.root.add(sm);
-    const groups = { hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, elL: this.elL, armR: this.armR, elR: this.elR, legL: this.legL, legR: this.legR };
+    const groups = { hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, elL: this.elL, armR: this.armR, elR: this.elR, legL: this.legL, legR: this.legR, ...fingerGroups };
     this.skin = { sm, bones, groups: BONES.map((k) => groups[k]) };
     this.mats.jacket = mat; // hit flashes tint the body
+  }
+
+  /** Close or open the hands for the pose; a hand with something in it grips, index finger on the trigger. */
+  poseHands(poseName, k) {
+    const want = HANDS[poseName] || [RELAXED, RELAXED];
+    for (const s of ['L', 'R']) {
+      const F = this.fingers[s], w = want[s === 'L' ? 0 : 1];
+      const armed = s === 'R' && this.gun.visible && this.gun.children.length > 0;
+      const close = armed || this.holding === s ? 0.92 : w === 'point' ? 1 : w;
+      const index = armed || this.holding === s ? 0.42 : w === 'point' ? 0 : w;
+      F.close += (close - F.close) * k; F.index += (index - F.index) * k;
+      const dir = s === 'L' ? -1 : 1;      // the palms face the body
+      for (let j = 0; j < 3; j++) { F.f[j].rotation.z = dir * FIST[j] * F.close; F.i[j].rotation.z = dir * FIST[j] * F.index; }
+      F.th.rotation.z = -dir * 0.25 * F.close;
+    }
   }
 
   /** Copy the joint groups' transforms (relative to the root) into the skin's bones. */
@@ -609,7 +706,6 @@ export class Rig {
     proc.add(nose);
     for (const sx of [-1, 1]) { const ear = ell(0.014 * S, 0.032 * S, 0.024 * S, m.skin, 10, 8); ear.position.set(sx * R[0] * 0.98, cy + 0.0, -0.01 * S); proc.add(ear); }
     this.buildHDHair(spec, S, R, cy, proc);
-    let bandScale = 1.02;
     // the AI-sculpted head, when it loaded, replaces the code-built one (same place on the neck)
     const sculpt = spec.headModel ? headMesh(spec.headModel) : null;
     if (sculpt) {
@@ -619,13 +715,12 @@ export class Rig {
       this.head.add(sculpt);
       proc.visible = false;
       this.sculpt = sculpt;
-      bandScale = spec.hairStyle === 'feathered' ? 1.16 : 1.07;
     }
-    if (spec.sweatband) {
-      const band = new THREE.Mesh(G('bandHD', () => new THREE.TorusGeometry(1, 0.15, 8, 28).rotateX(Math.PI / 2)), L(spec.sweatband));
-      band.scale.set(R[0] * bandScale, R[1] * 0.2, R[2] * bandScale * 1.05);
-      band.position.set(0, sculpt ? 0.215 * S : cy + R[1] * 0.52, sculpt ? 0.006 * S : 0);
-      band.rotation.x = sculpt ? -0.12 : 0;
+    if (spec.sweatband && !(sculpt && spec.bandInHead)) {
+      const band = new THREE.Mesh(sculpt ? G(`band-${spec.headModel}`, () => bandGeo(sculpt.geometry, spec.bandAt ?? 0.72))
+        : G('bandHD', () => new THREE.TorusGeometry(1, 0.15, 8, 28).rotateX(Math.PI / 2)), L(spec.sweatband));
+      if (sculpt) { band.scale.copy(sculpt.scale); band.position.copy(sculpt.position); }
+      else { band.scale.set(R[0] * 1.02, R[1] * 0.2, R[2] * 1.02 * 1.05); band.position.y = cy + R[1] * 0.52; }
       this.head.add(band);
     }
   }
@@ -716,11 +811,50 @@ export class Rig {
     const grip = M(kind === 'magnum' ? 0x5a3418 : 0x111111);
     const len = kind === 'magnum' ? 0.34 : 0.2;
     const g = this.gun;
+    if (this.skin) { this.buildGunHD(kind, S, steel, grip, len); return; }
     const handle = box(0.035, 0.05, 0.1, grip); handle.position.set(0, 0.0, 0.0); g.add(handle);
     const frame = box(0.045, 0.1, 0.07, steel); frame.position.set(0, -0.06, 0.04); g.add(frame);
     const barrel = box(0.032, len, 0.035, steel); barrel.position.set(0, -0.08 - len / 2, 0.055); g.add(barrel);
     if (kind === 'magnum') { const cyl6 = cyl(0.03, 0.03, 0.06, 6, steel); cyl6.position.set(0, -0.08, 0.055); g.add(cyl6); }
     this.muzzle.position.set(0, -0.1 - len, 0.055);
+    g.add(this.muzzle);
+    g.scale.setScalar(S);
+  }
+
+  /** A shaped side profile (y forward along -y, z up) with rounded edges, for the characters with real hands. */
+  buildGunHD(kind, S, steel, grip, len) {
+    const g = this.gun;
+    const slab = (key, pts, w, mat, hole) => {
+      const geo = G(`gun${kind}${key}`, () => {
+        const sh = new THREE.Shape(pts.map(([f, u]) => new THREE.Vector2(f, u)));
+        if (hole) sh.holes.push(new THREE.Path(hole.map(([f, u]) => new THREE.Vector2(f, u))));
+        const b = 0.004;
+        const e = new THREE.ExtrudeGeometry(sh, { depth: w - b * 2, bevelEnabled: true, bevelThickness: b, bevelSize: b * 0.8, bevelSegments: 2 });
+        e.translate(0, 0, -(w - b * 2) / 2);
+        // shape x -> forward (-y), shape y -> up (+z), depth -> across (x)
+        e.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0)));
+        return e;
+      });
+      const m = new THREE.Mesh(geo, mat); g.add(m); return m;
+    };
+    const rod = (r, l, f, u, mat, seg = 12) => { const c = cyl(r, r, l, seg, mat); c.position.set(0, -f, u); g.add(c); return c; };
+    const top = kind === 'magnum' ? 0.1 + len : 0.245;
+    slab('grip', [[-0.028, 0.045], [0.018, 0.045], [0.006, -0.062], [-0.046, -0.058]], 0.03, grip);
+    slab('guard', [[0.012, 0.045], [0.078, 0.045], [0.07, 0.008], [0.014, 0.004]], 0.014, steel, [[0.02, 0.038], [0.068, 0.038], [0.062, 0.015], [0.021, 0.012]]);
+    if (kind === 'magnum') {
+      slab('frame', [[-0.035, 0.05], [-0.02, 0.085], [0.115, 0.085], [0.115, 0.04], [-0.02, 0.04]], 0.026, steel);
+      slab('hammer', [[-0.05, 0.095], [-0.036, 0.1], [-0.018, 0.075], [-0.03, 0.07]], 0.01, steel);
+      rod(0.026, 0.055, 0.07, 0.062, steel, 14);
+      rod(0.0125, top - 0.11, 0.11 + (top - 0.11) / 2, 0.072, steel);
+      slab('rib', [[0.11, 0.056], [0.11, 0.092], [top - 0.012, 0.09], [top - 0.012, 0.106], [top - 0.004, 0.106], [top - 0.002, 0.08], [top - 0.05, 0.052]], 0.013, steel);
+    } else {
+      slab('frame', [[-0.04, 0.042], [-0.04, 0.056], [top - 0.02, 0.056], [top - 0.02, 0.042]], 0.026, steel);
+      slab('slide', [[-0.046, 0.056], [-0.042, 0.092], [top - 0.004, 0.092], [top, 0.058]], 0.03, steel);
+      slab('sights', [[-0.036, 0.09], [-0.036, 0.1], [-0.026, 0.1], [-0.02, 0.09]], 0.018, steel);
+      slab('bead', [[top - 0.03, 0.09], [top - 0.024, 0.099], [top - 0.016, 0.099], [top - 0.014, 0.09]], 0.006, steel);
+      rod(0.009, 0.012, top + 0.002, 0.072, M(0x0a0a0a));
+    }
+    this.muzzle.position.set(0, -top, 0.072);
     g.add(this.muzzle);
     g.scale.setScalar(S);
   }
@@ -775,7 +909,7 @@ export class Rig {
       for (const key of ['jacket', 'pants', 'skin', 'shirt']) this.mats[key].emissive.setHex(e);
       this._flashing = on;
     }
-    if (this.skin) this.syncSkin();
+    if (this.skin) { this.poseHands(poseName, k); this.syncSkin(); }
   }
 }
 
