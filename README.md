@@ -96,6 +96,8 @@ The title and pause menus have a **GRAPHICS** switch.
 - **HD (default):** renders at the screen's real resolution (device pixel ratio capped at 2, with a pixel budget and automatic resolution scaling if the frame rate drops), 4× MSAA, soft real-time shadows from each scene's main light, a subtle bloom on neon, headlights and muzzle flashes, and a film pass (highlight roll-off, gentle grade, vignette, fine grain). Procedural textures are drawn at 4× resolution and round parts get more sides. The post-processing chain follows the approach in Michael Heina's MIT-licensed [threejs-cinematic-skill-for-agents](https://github.com/michaelheina/threejs-cinematic-skill-for-agents), scaled down for phones.
 - **Retro (N64):** the original look: 240 lines upscaled with blur, no post-processing.
 
+In HD, Hammer and Delgado also get sculpted heads: AI-generated with Runway (an original portrait made with an image model, turned into a textured 3D model with Tripo, then trimmed to about 0.8 MB each) in `assets/heads/`, mounted on new code-built bodies with shaped torsos, lapels, fabric textures, tapered limbs and hands. The bodies keep the original joints, so every pose and animation still works. If the heads can't load, the bodies fall back to code-built heads.
+
 Switching changes resolution and post-processing straight away; textures and shadows follow on the next launch. `&noadapt` turns off the automatic resolution scaling and `&res=N` forces the old renderer at N lines.
 
 ## How it's built

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tex, texR, faceTex, carSideTex } from './textures.js';
 import { pick, rand } from './util.js';
 import { HD_ASSETS } from './quality.js';
+import { headMesh } from './heads.js';
 
 // ------------------------------------------------------------------ materials
 const shared = new Map();
@@ -54,11 +55,13 @@ export function blobShadow(w = 1, d = 1) {
 // ------------------------------------------------------------------ characters
 export const SPECS = {
   hammer: {
+    hd: true, headModel: 'hammer',
     scale: 1.07, shoulders: 1.15, skin: 0xd9a07a, hair: 0x4a2c1a, hairStyle: 'mullet',
-    jacket: 0x8a6038, shirt: 0xefe6cf, pants: 0x3d3a35, shoes: 0x2a1a10,
+    jacket: 0x8a6038, shirt: 0xefe6cf, pants: 0x3d3a35, shoes: 0x2a1a10, jacketTex: 'corduroy',
     face: { brow: 'heavy', mouth: 'smirk', stubble: true, eye: '#3a5a80' }, gun: 'magnum',
   },
   delgado: {
+    hd: true, headModel: 'delgado',
     scale: 0.96, skin: 0xf2c4a0, hair: 0xf0cf72, hairStyle: 'feathered',
     jacket: 0xd86fae, shirt: 0xffffff, pants: 0xf2eee4, shoes: 0xf2eee4, pads: true,
     face: { lipstick: true, mouth: 'flat', lashes: true, eye: '#2f7a4a', blush: true, shadowLid: true, hairline: 11 }, gun: 'pistol',
@@ -85,11 +88,13 @@ export const SPECS = {
     face: { lipstick: true, mouth: 'smirk', lashes: true, eye: '#2a6ab0', blush: true, shadowLid: true, hairline: 11 }, gun: null,
   },
   delgadoGym: {
+    hd: true, headModel: 'delgado',
     scale: 0.96, skin: 0xf2c4a0, hair: 0xf0cf72, hairStyle: 'feathered',
     jacket: 0xf2c4a0, shirt: 0xd86fae, pants: 0x2a1a4a, shoes: 0xffffff, legWarmers: 0xd86fae, sweatband: 0xffffff,
     face: { lipstick: true, mouth: 'flat', lashes: true, eye: '#2f7a4a', blush: true, shadowLid: true, hairline: 11 }, gun: null,
   },
   hammerGym: {
+    hd: true, headModel: 'hammer',
     scale: 1.07, shoulders: 1.15, skin: 0xd9a07a, hair: 0x4a2c1a, hairStyle: 'mullet',
     jacket: 0x9a9aa2, shirt: 0x9a9aa2, pants: 0x9a9aa2, shoes: 0xffffff, sweatband: 0xff3fa4, stripes: true,
     face: { brow: 'heavy', mouth: 'flat', stubble: true, eye: '#3a5a80' }, gun: null,
@@ -170,6 +175,39 @@ function limb(mat, rTop, rBot, len, seg = 6) {
   return g;
 }
 
+// ------------------------------------------------------------------ HD figure helpers
+/** Tapered capsule hanging from its pivot: y = 0 at the top joint down to y = -len, rounded at both ends. */
+function taperGeo(rt, rb, len, seg = 16) {
+  return G(`tp${rt},${rb},${len},${seg}`, () => {
+    const pts = [], n = 5;
+    for (let i = 0; i <= n; i++) { const a = (Math.PI / 2) * (i / n); pts.push(new THREE.Vector2(rt * Math.sin(a), rt * 0.45 * Math.cos(a))); }
+    for (let i = 1; i <= n; i++) { const a = (Math.PI / 2) * (i / n); pts.push(new THREE.Vector2(rb * Math.cos(a), -len - rb * 0.45 * Math.sin(a))); }
+    return new THREE.LatheGeometry(pts, seg);
+  });
+}
+const taper = (rt, rb, len, mat, seg) => new THREE.Mesh(taperGeo(rt, rb, len, seg), mat);
+/** Unit sphere with a gentle jaw: the lower front narrows toward the chin and juts forward a little. */
+function jawDeform(g) {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y < 0) { const k = -y; x *= 1 - 0.28 * k; if (z > 0) z += 0.07 * k * z; y *= 1 + 0.06 * k; }
+    p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+const ell = (rx, ry, rz, mat, wseg = 20, hseg = 14) => {
+  const m = new THREE.Mesh(G(`sph${wseg},${hseg}`, () => new THREE.SphereGeometry(1, wseg, hseg)), mat);
+  m.scale.set(rx, ry, rz);
+  return m;
+};
+/** Torso profile (radius, height) from waist to shoulders, revolved and then squashed to an ellipse. */
+function torsoGeo(key, prof) {
+  return G('torso' + key, () => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 24));
+}
+const shade = (hex, f) => { const c = new THREE.Color(hex); c.multiplyScalar(f); return c.getHex(); };
+
 export class Rig {
   constructor(spec) {
     this.spec = spec;
@@ -184,6 +222,11 @@ export class Rig {
       skin: L(spec.skin), jacket: L(spec.jacket), shirt: L(spec.shirt), pants: L(spec.pants),
       shoes: L(spec.shoes ?? 0x1e1a18), hair: L(spec.hair ?? 0x222222),
     });
+    if (HD_ASSETS && spec.hd) {
+      this.buildHD(spec, S, W, SH);
+      this.finishRig(spec, S);
+      return;
+    }
     const legLen = 0.9 * S;
     this.hips = new THREE.Group();
     this.hips.position.y = legLen;
@@ -309,6 +352,10 @@ export class Rig {
     this.armL = aL.sh; this.elL = aL.el; this.armR = aR.sh; this.elR = aR.el;
     this.handR = aR.hand; this.handL = aL.hand;
 
+    this.finishRig(spec, S);
+  }
+
+  finishRig(spec, S) {
     // gun (barrel points along -Y of the forearm so it follows the arm)
     this.gun = new THREE.Group();
     this.muzzle = new THREE.Object3D();
@@ -319,6 +366,231 @@ export class Rig {
     this.root.add(this.shadow);
 
     this.cur = { armL: [0, 0, 0.12], armR: [0, 0, -0.12], elL: -0.2, elR: -0.2, legL: 0, legR: 0, torso: [0, 0, 0] };
+  }
+
+  /**
+   * HD figure: the same joints, pivots and proportions as the classic rig (so every pose and animation still
+   * fits), with sculpted parts: a rounded head with a jaw, nose, ears and painted face, styled hair, a shaped
+   * torso with a real jacket and lapels, tapered limbs, hands with thumbs, belt and shoes.
+   */
+  buildHD(spec, S, W, SH) {
+    const m = this.mats;
+    const cloth = (mat, name, r = 3) => { if (mat !== m.skin) { mat.map = texR(name, r, r); mat.needsUpdate = true; } };
+    if (spec.jacket !== spec.skin) cloth(m.jacket, spec.jacketTex || 'fabric', spec.jacketTex === 'corduroy' ? 2 : 3);
+    cloth(m.pants, 'fabric', 3); cloth(m.shirt, 'fabric', 4);
+    const bare = spec.jacket === spec.skin;       // sleeveless (leotard / tank top)
+    const track = spec.jacket === spec.shirt;     // track suit: no lapels, a zip
+    const legLen = 0.9 * S;
+    this.hips = new THREE.Group();
+    this.hips.position.y = legLen;
+    this.body.add(this.hips);
+
+    // pelvis and belt
+    const hipW = 0.12 * S * W;
+    const pelvis = ell(0.2 * S * W, 0.11 * S, 0.13 * S * W, m.pants);
+    pelvis.position.y = 0.0;
+    this.hips.add(pelvis);
+    if (!bare && !track) {
+      const belt = new THREE.Mesh(G('beltRing', () => new THREE.CylinderGeometry(1, 1, 1, 28, 1, true)), M(0x3a2414, { side: THREE.DoubleSide }));
+      belt.scale.set(0.205 * S * W, 0.035 * S, 0.135 * S * W); belt.position.y = 0.07 * S;
+      this.hips.add(belt);
+      const buckle = box(0.05 * S, 0.035 * S, 0.012 * S, M(0xd8b048, { emissive: 0x2a2000 }));
+      buckle.position.set(0, 0.07 * S, 0.136 * S * W);
+      this.hips.add(buckle);
+    }
+
+    // legs
+    this.legL = new THREE.Group(); this.legR = new THREE.Group();
+    this.legL.position.x = hipW; this.legR.position.x = -hipW;
+    for (const leg of [this.legL, this.legR]) {
+      const thigh = taper(0.1 * S * W, 0.072 * S, legLen - 0.12 * S, m.pants);
+      leg.add(thigh);
+      const cuff = cyl(0.074 * S, 0.08 * S, 0.06 * S, 12, m.pants);
+      cuff.position.y = -(legLen - 0.12 * S);
+      leg.add(cuff);
+      const shoe = new THREE.Group();
+      const sole = box(0.115 * S, 0.06 * S, 0.22 * S, m.shoes); sole.position.set(0, 0, 0.0);
+      const toe = ell(0.06 * S, 0.042 * S, 0.075 * S, m.shoes); toe.position.set(0, 0.005 * S, 0.1 * S);
+      const heel = box(0.105 * S, 0.035 * S, 0.06 * S, M(shade(spec.shoes ?? 0x1e1a18, 0.6))); heel.position.set(0, -0.03 * S, -0.08 * S);
+      shoe.add(sole, toe, heel);
+      shoe.position.set(0, -(legLen - 0.045 * S), 0.045 * S);
+      leg.add(shoe);
+      if (spec.legWarmers && !(spec.oneLegWarmer && leg === this.legR)) {
+        const lw = taper(0.092 * S * W, 0.098 * S, 0.3 * S, L(spec.legWarmers), 14);
+        lw.position.y = -(legLen - 0.42 * S);
+        leg.add(lw);
+        for (const yy of [0.14, 0.26]) {
+          const ring = cyl(0.1 * S * W, 0.1 * S * W, 0.025 * S, 14, L(spec.legWarmersStripe ?? 0xffffff));
+          ring.position.y = -(legLen - yy * S - 0.08 * S);
+          leg.add(ring);
+        }
+      }
+      this.hips.add(leg);
+    }
+
+    // torso: shaped body in the jacket (or top), shirt and lapels on the front
+    this.torso = new THREE.Group();
+    this.hips.add(this.torso);
+    const tw = 0.46 * S * W * SH, th = 0.6 * S, td = 0.27 * S * W;
+    const prof = [[0, 0.02], [0.84, 0.03], [0.82, 0.22], [0.9, 0.55], [0.98, 0.76], [1.0, 0.88], [0.95, 0.95], [0.7, 1.01], [0.28, 1.04], [0, 1.05]];
+    const torsoMat = bare ? m.shirt : m.jacket;
+    const body = new THREE.Mesh(torsoGeo('hd', prof), torsoMat);
+    body.scale.set(tw / 2, th, td / 2);
+    body.position.y = 0.06 * S;
+    this.torso.add(body);
+    const front = td / 2;
+    const yAt = (f) => 0.06 * S + th * f;
+    if (bare) {
+      // leotard / tank top: the body shape already carries it
+    } else if (track) {
+      const zip = box(0.012 * S, th * 0.82, 0.01, M(0xd8d8e0)); zip.position.set(0, yAt(0.5), front * 0.97 + 0.004); this.torso.add(zip);
+      const col = cyl(0.075 * S, 0.085 * S, 0.06 * S, 16, m.jacket); col.position.y = yAt(1.0); this.torso.add(col);
+    } else {
+      // shirt V between the lapels
+      const v = new THREE.Shape();
+      v.moveTo(-0.085 * S, 0); v.lineTo(0.085 * S, 0); v.lineTo(0, -0.27 * S); v.closePath();
+      const bib = new THREE.Mesh(G('bibV' + S, () => new THREE.ShapeGeometry(v)), m.shirt);
+      bib.position.set(0, yAt(1.0) - 0.005 * S, front * 0.9 + 0.012 * S);
+      bib.rotation.x = -0.12;
+      this.torso.add(bib);
+      const lapelMat = M(shade(spec.jacket, 0.82));
+      for (const sx of [-1, 1]) {
+        const lp = box(0.05 * S, 0.3 * S, 0.016 * S, lapelMat);
+        lp.position.set(sx * 0.052 * S, yAt(0.84), front * 0.92 + 0.016 * S);
+        lp.rotation.z = sx * 0.3; lp.rotation.x = -0.1;
+        this.torso.add(lp);
+        const btn = cyl(0.012 * S, 0.012 * S, 0.008 * S, 10, M(0x2a1a10)); btn.rotation.x = Math.PI / 2;
+        if (sx > 0) { btn.position.set(0.005 * S, yAt(0.38), front * 0.95 + 0.006 * S); this.torso.add(btn); }
+      }
+      if (spec.tie) { const tie = box(0.05 * S, th * 0.5, 0.012 * S, L(spec.tie)); tie.position.set(0, yAt(0.72), front * 0.95 + 0.02 * S); this.torso.add(tie); }
+      // open collar points
+      for (const sx of [-1, 1]) {
+        const cp = box(0.07 * S, 0.012 * S, 0.06 * S, m.shirt);
+        cp.position.set(sx * 0.05 * S, yAt(1.0) + 0.012 * S, front * 0.75);
+        cp.rotation.set(-0.5, sx * 0.4, sx * -0.5);
+        this.torso.add(cp);
+      }
+    }
+    if (spec.pads) for (const sx of [-1, 1]) { const pd = ell(0.075 * S, 0.026 * S, td * 0.42, m.jacket); pd.position.set(sx * (tw / 2 - 0.03 * S), th + 0.02 * S, 0); this.torso.add(pd); }
+    if (spec.chain) { const chain = new THREE.Mesh(G('chainHD', () => new THREE.TorusGeometry(0.085, 0.01, 6, 20)), M(0xffcc33, { emissive: 0x553300 })); chain.position.set(0, yAt(0.86), front * 0.9 + 0.01); chain.rotation.x = -0.2; this.torso.add(chain); }
+    const neck = taper(0.052 * S, 0.058 * S, 0.12 * S, m.skin, 14);
+    neck.position.y = th + 0.17 * S;
+    this.torso.add(neck);
+
+    // head
+    this.head = new THREE.Group();
+    this.head.position.y = th + 0.12 * S;
+    this.torso.add(this.head);
+    this.buildHDHead(spec, S);
+
+    // arms: shoulder ball, tapered sleeves, shirt cuff, hand with a thumb
+    const armLen = 0.31 * S, foreLen = 0.28 * S;
+    const shX = tw / 2 + 0.045 * S, shY = th;
+    const sleeve = m.jacket;
+    const mkArm = (side) => {
+      const sh = new THREE.Group();
+      sh.position.set(side * shX, shY, 0);
+      const delt = ell(0.06 * S * W, 0.056 * S, 0.062 * S * W, sleeve); delt.position.set(-side * 0.018 * S, -0.03 * S, 0); sh.add(delt);
+      sh.add(taper(0.064 * S * W, 0.055 * S, armLen + 0.012 * S, sleeve));
+      const el = new THREE.Group();
+      el.position.y = -armLen;
+      sh.add(el);
+      el.add(taper(0.058 * S, 0.046 * S, foreLen - 0.035 * S, sleeve));
+      if (spec.stripes) {
+        // track-suit stripes down the outside of each sleeve
+        const white = M(0xffffff);
+        const s1 = box(0.012 * S, armLen, 0.018 * S, white); s1.position.set(side * 0.061 * S * W, -armLen / 2, 0); sh.add(s1);
+        const s2 = box(0.012 * S, foreLen - 0.04 * S, 0.016 * S, white); s2.position.set(side * 0.051 * S, -(foreLen - 0.04 * S) / 2, 0); el.add(s2);
+      }
+      if (!bare) { const cf = cyl(0.046 * S, 0.046 * S, 0.03 * S, 12, track ? m.jacket : m.shirt); cf.position.y = -foreLen + 0.025 * S; el.add(cf); }
+      const palm = ell(0.036 * S, 0.05 * S, 0.024 * S, m.skin, 14, 10); palm.position.y = -foreLen - 0.025 * S; el.add(palm);
+      const fingers = ell(0.034 * S, 0.035 * S, 0.02 * S, m.skin, 12, 8); fingers.position.set(0, -foreLen - 0.072 * S, 0.004 * S); el.add(fingers);
+      const thumb = taper(0.013 * S, 0.011 * S, 0.035 * S, m.skin, 8);
+      thumb.position.set(-side * 0.026 * S, -foreLen - 0.01 * S, 0.012 * S); thumb.rotation.set(0.5, 0, -side * 0.5); el.add(thumb);
+      const handPivot = new THREE.Group();
+      handPivot.position.y = -foreLen - 0.04 * S;
+      el.add(handPivot);
+      this.torso.add(sh);
+      return { sh, el, hand: handPivot };
+    };
+    const aL = mkArm(1), aR = mkArm(-1);
+    this.armL = aL.sh; this.elL = aL.el; this.armR = aR.sh; this.elR = aR.el;
+    this.handR = aR.hand; this.handL = aL.hand;
+  }
+
+  /** Rounded head with jaw, nose, ears and the painted face on a matching curved patch; styled hair. */
+  buildHDHead(spec, S) {
+    const m = this.mats;
+    const hh = 0.29 * S;
+    const R = [0.124 * S, 0.15 * S, 0.135 * S];
+    const cy = hh * 0.5;
+    const proc = (this.procHead = new THREE.Group());
+    this.head.add(proc);
+    const skull = new THREE.Mesh(G('skullHD', () => jawDeform(new THREE.SphereGeometry(1, 28, 20))), m.skin);
+    skull.scale.set(...R); skull.position.y = cy;
+    proc.add(skull);
+    const faceMat = new THREE.MeshLambertMaterial({ map: faceTex({ skin: spec.skin, hair: spec.hair, ...spec.face }), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.mats.face = faceMat;
+    const patch = new THREE.Mesh(G('facePatchHD', () => jawDeform(new THREE.SphereGeometry(1, 24, 18, Math.PI / 2 - 0.95, 1.9, 0.62, 1.55))), faceMat);
+    patch.scale.set(R[0] * 1.004, R[1] * 1.004, R[2] * 1.004); patch.position.y = cy;
+    proc.add(patch);
+    const nose = new THREE.Mesh(G('noseHD', () => new THREE.ConeGeometry(1, 1, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4)), m.skin);
+    nose.scale.set(0.017 * S, 0.026 * S, 0.042 * S);
+    nose.position.set(0, cy - 0.012 * S, R[2] * 0.97);
+    nose.rotation.x = 0.35;
+    proc.add(nose);
+    for (const sx of [-1, 1]) { const ear = ell(0.014 * S, 0.032 * S, 0.024 * S, m.skin, 10, 8); ear.position.set(sx * R[0] * 0.98, cy + 0.0, -0.01 * S); proc.add(ear); }
+    this.buildHDHair(spec, S, R, cy, proc);
+    let bandScale = 1.02;
+    // the AI-sculpted head, when it loaded, replaces the code-built one (same place on the neck)
+    const sculpt = spec.headModel ? headMesh(spec.headModel) : null;
+    if (sculpt) {
+      const H = (spec.headHeight ?? 0.42) * S;
+      sculpt.scale.setScalar(H);
+      sculpt.position.set(0, -0.075 * S, spec.headZ ?? 0.0);
+      this.head.add(sculpt);
+      proc.visible = false;
+      this.sculpt = sculpt;
+      bandScale = spec.hairStyle === 'feathered' ? 1.16 : 1.07;
+    }
+    if (spec.sweatband) {
+      const band = new THREE.Mesh(G('bandHD', () => new THREE.TorusGeometry(1, 0.15, 8, 28).rotateX(Math.PI / 2)), L(spec.sweatband));
+      band.scale.set(R[0] * bandScale, R[1] * 0.2, R[2] * bandScale * 1.05);
+      band.position.set(0, sculpt ? 0.215 * S : cy + R[1] * 0.52, sculpt ? 0.006 * S : 0);
+      band.rotation.x = sculpt ? -0.12 : 0;
+      this.head.add(band);
+    }
+  }
+
+  buildHDHair(spec, S, R, cy, parent) {
+    const hm = this.mats.hair;
+    const cap = (sx, sy, sz, tilt, thetaLen = 1.25) => {
+      const c = new THREE.Mesh(G('hairCap' + thetaLen, () => new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, thetaLen)), hm);
+      c.scale.set(R[0] * sx, R[1] * sy, R[2] * sz); c.position.y = cy; c.rotation.x = tilt;
+      parent.add(c); return c;
+    };
+    const blob = (rx, ry, rz, x, y, z, rot = 0) => { const b = ell(rx, ry, rz, hm, 16, 12); b.position.set(x, y, z); b.rotation.x = rot; parent.add(b); return b; };
+    switch (spec.hairStyle) {
+      case 'mullet':
+        cap(1.07, 1.06, 1.09, -0.32);                                   // neat on top, hairline back off the forehead
+        blob(R[0] * 0.92, R[1] * 0.7, R[2] * 0.55, 0, cy - R[1] * 0.38, -R[2] * 0.62, 0.15);   // the party in the back
+        blob(R[0] * 0.75, R[1] * 0.45, R[2] * 0.4, 0, cy - R[1] * 0.85, -R[2] * 0.55, 0.3);
+        for (const sx of [-1, 1]) blob(R[0] * 0.12, R[1] * 0.3, R[2] * 0.22, sx * R[0] * 0.96, cy + R[1] * 0.1, R[2] * 0.15); // sideburns
+        break;
+      case 'feathered':
+        cap(1.2, 1.18, 1.18, -0.22, 1.35);                              // big 80s volume
+        blob(R[0] * 1.08, R[1] * 0.95, R[2] * 0.65, 0, cy - R[1] * 0.3, -R[2] * 0.55, 0.1);   // back
+        for (const sx of [-1, 1]) blob(R[0] * 0.38, R[1] * 0.72, R[2] * 0.75, sx * R[0] * 0.92, cy - R[1] * 0.15, -R[2] * 0.05, 0); // wings past the jaw
+        blob(R[0] * 1.0, R[1] * 0.3, R[2] * 0.5, 0, cy + R[1] * 0.7, R[2] * 0.42, -0.55);   // feathered bangs swept across
+        break;
+      default: {
+        // other styles keep the classic hair pieces, sized for the same head
+        const hw = 0.25 * S, hh = 0.29 * S, hd = 0.27 * S;
+        const before = this.head.children.length;
+        this.buildHair(spec, hw, hh, hd, S);
+        for (const c of this.head.children.slice(before)) parent.add(c);
+      }
+    }
   }
 
   buildHair(spec, hw, hh, hd, S) {

@@ -387,6 +387,32 @@ const GEN = {
     x.fillStyle = '#ffd23f'; x.font = 'bold 8px sans-serif'; x.fillText('$9,999', 24, 62);
     return finish(c, { clamp: true });
   },
+  // neutral cloth textures (multiplied by the garment colour): fine weave and soft folds
+  fabric() {
+    const [c, x] = cv(64, 64);
+    x.fillStyle = '#e6e6e6'; x.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 9; i++) {
+      const g = x.createLinearGradient(0, 0, 64, 0);
+      const y0 = rand(0, 64);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, `rgba(0,0,0,${rand(0.04, 0.1)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = g; x.fillRect(0, y0, 64, rand(2, 6));
+    }
+    for (let y = 0; y < 64; y += 0.5) { x.fillStyle = `rgba(255,255,255,${y % 1 ? 0.035 : 0.0})`; x.fillRect(0, y, 64, 0.25); }
+    for (let xx = 0; xx < 64; xx += 0.5) { x.fillStyle = `rgba(0,0,0,${xx % 1 ? 0.03 : 0.0})`; x.fillRect(xx, 0, 0.25, 64); }
+    speckle(x, 64, 64, 0.5, 0.07, 0.05);
+    return finish(c);
+  },
+  corduroy() {
+    const [c, x] = cv(64, 64);
+    x.fillStyle = '#e8e8e8'; x.fillRect(0, 0, 64, 64);
+    for (let xx = 0; xx < 64; xx += 2) {
+      const g = x.createLinearGradient(xx, 0, xx + 2, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0.22)'); g.addColorStop(0.5, 'rgba(255,255,255,0.12)'); g.addColorStop(1, 'rgba(0,0,0,0.22)');
+      x.fillStyle = g; x.fillRect(xx, 0, 2, 64);
+    }
+    speckle(x, 64, 64, 0.4, 0.06, 0.04);
+    return finish(c);
+  },
   cash() {
     const [c, x] = cv(32, 16);
     x.fillStyle = '#6aa86a'; x.fillRect(0, 0, 32, 16);
