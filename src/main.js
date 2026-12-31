@@ -4,6 +4,8 @@ import { Audio } from './audio.js';
 import { UI } from './ui.js';
 import { TouchControls } from './touch.js';
 import { preventZoom } from './nozoom.js';
+import { Graphics, GFX_MODES } from './gfx.js';
+import { setMaxAnisotropy } from './textures.js';
 import { newStats } from './stats.js';
 import { writeSave, clearSave, SAVE_SCENES } from './save.js';
 import { TitleScene } from './scenes/title.js';
@@ -81,9 +83,10 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    setMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.params = new URLSearchParams(location.search);
     this.debug = { auto: this.params.has('auto'), god: this.params.has('god'), fast: this.params.has('fast') };
-    this.lines = parseInt(this.params.get('res') || '240', 10);
+    this.gfx = new Graphics(this);
     this.events = new Events();
     this.input = new Input(this);
     this.audio = new Audio();
@@ -110,13 +113,16 @@ class Game {
     requestAnimationFrame(this.frame);
   }
 
-  resize() {
-    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-    this.aspect = w / h;
-    this.H = this.lines;
-    this.W = Math.round(this.H * this.aspect);
-    this.renderer.setSize(this.W, this.H, false);
+  /** Sizes come from the canvas's real on-screen size (not innerWidth), so nothing is ever stretched. */
+  resize() { this.gfx.resize(true); }
+
+  /** Flip between HD and the original 240-line look. */
+  toggleGraphics() {
+    const next = this.gfx.mode === 'hd' ? 'retro' : 'hd';
+    this.gfx.setMode(next);
+    this.ui.toast(next === 'retro' ? 'RETRO LOOK · FULLY APPLIES NEXT LAUNCH' : 'HD GRAPHICS · FULLY APPLIES NEXT LAUNCH', 'good');
   }
+  get gfxLabel() { return `GRAPHICS: ${GFX_MODES[this.gfx.mode]}`; }
 
   realWait(sec) { return new Promise((r) => setTimeout(r, sec * 1000)); }
   wait(sec) { return new Promise((r) => this.timers.push({ t: this.time + sec, r })); }
@@ -184,12 +190,13 @@ class Game {
     const items = [{ label: 'RESUME', value: 'resume' }];
     if (s && s.canSkip()) items.push({ label: 'SKIP SCENE ▸▸', value: 'skip' });
     if (s && s.pausable) items.push({ label: 'RESTART SCENE', value: 'restart' });
-    items.push({ label: 'CONTROLS', value: 'controls' }, { label: 'QUIT TO TITLE', value: 'quit' });
+    items.push({ label: 'CONTROLS', value: 'controls' }, { label: this.gfxLabel, value: 'gfx' }, { label: 'QUIT TO TITLE', value: 'quit' });
     const choice = await this.ui.menu(items, {
       title: "WE'LL BE RIGHT BACK", text: 'Stay tuned for more <i>Hammer &amp; Delgado</i>.', cls: 'bars', foot: 'ESC / START TO RESUME', back: 'resume',
     });
     if (!this.paused || s !== this.scene) return;
     if (choice === 'controls') { await this.showControls(); this.paused = false; return this.pause(); }
+    if (choice === 'gfx') { this.toggleGraphics(); this.paused = false; return this.pause(); }
     if (choice === 'restart') return this.retry();
     if (choice === 'quit') return this.goto('title');
     this.paused = false;
@@ -218,8 +225,11 @@ class Game {
 
   frame(now) {
     requestAnimationFrame(this.frame);
-    const rdt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+    const rawDt = Math.max(0, (now - this.last) / 1000);
+    const rdt = Math.min(0.05, rawDt);
     this.last = now;
+    this.gfx.resize();
+    if (!document.hidden && rawDt < 0.5) this.gfx.adapt(rawDt);
     this.input.update();
     if (this.input.keyPressed('KeyM')) this.audio.setMuted(!this.audio.muted);
     if (this.slowT > 0) { this.slowT -= rdt; if (this.slowT <= 0) this.timeScale = 1; }
@@ -243,7 +253,7 @@ class Game {
         s.t += dt;
         s.update(dt, rdt);
       }
-      s.render();
+      this.gfx.render(rdt);
     }
     this.touch.setMode(s && !this.paused && !this.failed && !this.ui.busy && s.touchMode ? s.touchMode() : null);
     this.ui.update(rdt);

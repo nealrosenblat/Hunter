@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HD_ASSETS } from './quality.js';
 import { tex, texR } from './textures.js';
 import { M, B, box, cyl, blobShadow, makeWagon } from './models.js';
 import { mergeGeometries, rand, pick } from './util.js';
@@ -98,18 +99,25 @@ export function streetLight(armDir = 1) {
 }
 
 export function makeSign(text, { w = 4, h = 1, bg = '#1a2a6a', fg = '#ffffff', font = 'bold 40px sans-serif', glow = null } = {}) {
+  // drawn on a 256-wide logical canvas; HD renders it 4x larger for crisp lettering
+  const S = HD_ASSETS ? 4 : 1, LW = 256, LH = Math.round(256 * (h / w));
   const c = document.createElement('canvas');
-  c.width = 256; c.height = Math.round(256 * (h / w));
+  c.width = LW * S; c.height = LH * S;
   const x = c.getContext('2d');
-  x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height);
+  x.scale(S, S);
+  x.fillStyle = bg; x.fillRect(0, 0, LW, LH);
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = font;
-  if (glow) { x.shadowColor = glow; x.shadowBlur = 8; }
+  if (glow) { x.shadowColor = glow; x.shadowBlur = 8 * S; }
   x.fillStyle = fg;
   const lines = text.split('\n');
-  lines.forEach((l, i) => x.fillText(l, c.width / 2, (c.height * (i + 0.5)) / lines.length, c.width - 10));
+  lines.forEach((l, i) => x.fillText(l, LW / 2, (LH * (i + 0.5)) / lines.length, LW - 10));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t }));
+  t.anisotropy = HD_ASSETS ? 4 : 1;
+  // neon signs glow a little past white so they catch the bloom
+  const mat = new THREE.MeshBasicMaterial({ map: t });
+  if (glow && HD_ASSETS) mat.color.setScalar(1.35);
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
 }
 
 /**

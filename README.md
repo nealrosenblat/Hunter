@@ -86,11 +86,21 @@ Point Pages at the repository root on the default branch. `index.html`, `vendor/
 - `&auto` auto-advances dialogue.
 - `&god` makes the cops invulnerable.
 - `&fast` runs the game at 3× speed.
-- `&res=480` changes the internal render height (default 240, like the real thing).
+- `&res=480` forces the Retro renderer at that many lines.
+- `&noadapt` keeps HD at full resolution even if frames are slow.
+
+## Graphics: HD and Retro
+
+The title and pause menus have a **GRAPHICS** switch.
+
+- **HD (default):** renders at the screen's real resolution (device pixel ratio capped at 2, with a pixel budget and automatic resolution scaling if the frame rate drops), 4× MSAA, soft real-time shadows from each scene's main light, a subtle bloom on neon, headlights and muzzle flashes, and a film pass (highlight roll-off, gentle grade, vignette, fine grain). Procedural textures are drawn at 4× resolution and round parts get more sides. The post-processing chain follows the approach in Michael Heina's MIT-licensed [threejs-cinematic-skill-for-agents](https://github.com/michaelheina/threejs-cinematic-skill-for-agents), scaled down for phones.
+- **Retro (N64):** the original look: 240 lines upscaled with blur, no post-processing.
+
+Switching changes resolution and post-processing straight away; textures and shadows follow on the next launch. `&noadapt` turns off the automatic resolution scaling and `&res=N` forces the old renderer at N lines.
 
 ## How it's built
 
-- **Three.js** (vendored in `vendor/`, MIT) renders the 3D at 240 lines, upscaled with blur for the N64 look, with distance fog, Lambert shading and blob shadows.
+- **Three.js** (vendored in `vendor/`, MIT, with its post-processing add-ons in `vendor/addons/`) renders the 3D. `src/gfx.js` handles resolution, shadows and the post chain (HD) or the original 240-line look (Retro).
 - `src/models.js`: low-poly character rigs with posable arms and textured faces, the cars and the props.
 - `src/textures.js`: every texture is drawn at runtime on small canvases.
 - `src/audio.js`: a Web Audio sequencer and synths (drum machine, bass, "sax" lead, brass stabs, FM e-piano) playing the score, plus synthesized sound effects.

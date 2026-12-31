@@ -1,13 +1,22 @@
 import * as THREE from 'three';
 import { pick, rand } from './util.js';
+import { HD_ASSETS } from './quality.js';
 
-// Tiny procedural textures, filtered bilinearly for that soft N64 look.
+// Procedural textures. Each recipe draws on a small logical canvas (e.g. 64x64); in HD the canvas is really 4x
+// bigger and the context is pre-scaled, so the same drawing code produces crisp edges, text and faces.
 const cache = new Map();
+const TS = HD_ASSETS ? 4 : 1;
+let maxAniso = 1;
+/** Called once by the game with renderer.capabilities.getMaxAnisotropy(). */
+export function setMaxAnisotropy(n) { maxAniso = Math.min(8, n || 1); }
 
 function cv(w, h) {
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  return [c, c.getContext('2d')];
+  c.width = w * TS; c.height = h * TS;
+  const x = c.getContext('2d');
+  x.scale(TS, TS);
+  x.imageSmoothingEnabled = true;
+  return [c, x];
 }
 function finish(c, { clamp = false, nearest = false } = {}) {
   const t = new THREE.CanvasTexture(c);
@@ -15,14 +24,17 @@ function finish(c, { clamp = false, nearest = false } = {}) {
   t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
   t.minFilter = nearest ? THREE.NearestFilter : THREE.LinearMipmapLinearFilter;
   t.wrapS = t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  t.anisotropy = HD_ASSETS ? maxAniso : 1;
   t.userData.keep = true;
   return t;
 }
 function speckle(x, w, h, amt = 0.5, dark = 0.18, light = 0.12) {
-  for (let i = 0; i < w * h * amt; i++) {
-    const px = Math.random() * w | 0, py = Math.random() * h | 0;
+  // in HD the grain is finer (half-texel specks, twice as many) so surfaces don't look blocky up close
+  const f = TS > 1 ? 2 : 1, sz = 1 / f;
+  for (let i = 0; i < w * h * amt * f; i++) {
+    const px = Math.random() * w, py = Math.random() * h;
     x.fillStyle = Math.random() < 0.55 ? `rgba(0,0,0,${Math.random() * dark})` : `rgba(255,255,255,${Math.random() * light})`;
-    x.fillRect(px, py, 1, 1);
+    x.fillRect(TS > 1 ? px : px | 0, TS > 1 ? py : py | 0, sz, sz);
   }
 }
 

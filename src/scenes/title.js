@@ -53,10 +53,12 @@ export class TitleScene extends Scene {
           { label: 'NEW GAME', value: 'new' },
           { label: 'SCENE SELECT', value: 'select' },
           { label: 'CONTROLS', value: 'controls' },
+          { label: g.gfxLabel, value: 'gfx' },
         ],
         { cls: 'low', foot: 'ARROWS / STICK + ENTER / A · MOUSE WORKS TOO' },
       ));
       if (c === 'controls') { await this.w(g.showControls()); continue; }
+      if (c === 'gfx') { g.toggleGraphics(); continue; }
       if (c === 'continue') {
         g.mode = save.mode === 2 ? 2 : 1;
         g.stats = { ...newStats(save.stats?.ep || 1), ...save.stats };

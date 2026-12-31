@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { tex, texR, faceTex, carSideTex } from './textures.js';
 import { pick, rand } from './util.js';
+import { HD_ASSETS } from './quality.js';
 
 // ------------------------------------------------------------------ materials
 const shared = new Map();
@@ -35,7 +36,9 @@ function G(key, make) {
   return geoCache.get(key);
 }
 export const box = (w, h, d, mat) => new THREE.Mesh(G(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d)), mat);
-export const cyl = (rt, rb, h, seg, mat) => new THREE.Mesh(G(`c${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg)), mat);
+// HD doubles the sides of round parts (arms, legs, wheels, trunks) so they read as round instead of faceted.
+const segs = (n) => (HD_ASSETS ? Math.min(28, Math.max(n * 2, 10)) : n);
+export const cyl = (rt, rb, h, seg, mat) => { const n = segs(seg); return new THREE.Mesh(G(`c${rt},${rb},${h},${n}`, () => new THREE.CylinderGeometry(rt, rb, h, n)), mat); };
 
 export function blobShadow(w = 1, d = 1) {
   const m = new THREE.Mesh(

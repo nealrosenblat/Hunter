@@ -6,10 +6,11 @@ attribute float size;
 attribute vec4 pcolor;
 varying vec4 vColor;
 uniform float scale;
+uniform float cap;
 void main() {
   vColor = pcolor;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = min(48.0, size * scale / max(0.1, -mv.z));
+  gl_PointSize = min(cap, size * scale / max(0.1, -mv.z));
   gl_Position = projectionMatrix * mv;
 }`;
 const PFRAG = `
@@ -43,7 +44,7 @@ class Particles {
     g.setAttribute('size', this.aSize);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { scale: { value: 160 } },
+      uniforms: PU,
       vertexShader: PVERT, fragmentShader: PFRAG,
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -99,6 +100,15 @@ class Particles {
 
 const _v = new THREE.Vector3();
 
+// Particle sizes follow the drawing buffer's height (set by gfx.js on every resize).
+const PU = { scale: { value: 204 }, cap: { value: 48 } };
+export function setParticleResolution(h) { PU.scale.value = h * 0.85; PU.cap.value = 48 * Math.max(1, h / 240); }
+
+// Tracers are thin glowing rods (a 1-pixel line vanishes at HD resolution).
+const TRACER_GEO = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0);
+TRACER_GEO.userData.keep = true;
+const _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
+
 export class FX {
   constructor(scene, { lights = 2 } = {}) {
     this.scene = scene;
@@ -121,7 +131,7 @@ export class FX {
     this.groundY = () => 0;
   }
 
-  setScale(s) { this.soft.mat.uniforms.scale.value = s; this.glow.mat.uniforms.scale.value = s; }
+  setScale() { /* particle scale now follows the drawing buffer (setParticleResolution) */ }
 
   sparks(p, n = 8, color = [1, 0.85, 0.4], speed = 6) {
     for (let i = 0; i < n; i++) {
@@ -170,10 +180,15 @@ export class FX {
   }
 
   tracer(a, b, color = 0xfff2a0) {
-    const g = new THREE.BufferGeometry().setFromPoints([a.clone(), b.clone()]);
-    const mat = this.tracerMat.clone();
-    mat.color.setHex(color);
-    const line = new THREE.Line(g, mat);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    mat.color.multiplyScalar(1.6); // brighter than white so it blooms
+    const line = new THREE.Mesh(TRACER_GEO, mat);
+    _d.subVectors(b, a);
+    const len = _d.length();
+    line.position.copy(a);
+    line.quaternion.copy(_q.setFromUnitVectors(_up, _d.multiplyScalar(1 / Math.max(1e-4, len))));
+    line.scale.set(0.018, len, 0.018);
+    line.renderOrder = 6;
     this.scene.add(line);
     this.tracers.push({ line, t: 0.07 });
   }
@@ -222,7 +237,7 @@ export class FX {
       const t = this.tracers[i];
       t.t -= dt;
       t.line.material.opacity = Math.max(0, t.t / 0.07);
-      if (t.t <= 0) { t.line.removeFromParent(); t.line.geometry.dispose(); t.line.material.dispose(); this.tracers.splice(i, 1); }
+      if (t.t <= 0) { t.line.removeFromParent(); t.line.material.dispose(); this.tracers.splice(i, 1); }
     }
     for (const L of this.lights) {
       if (L.t > 0) { L.t -= dt; L.l.intensity = Math.max(0, L.l.intensity * Math.pow(0.002, dt)); if (L.t <= 0) L.l.intensity = 0; }
