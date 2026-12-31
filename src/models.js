@@ -3,6 +3,8 @@ import { tex, texR, faceTex, carSideTex } from './textures.js';
 import { pick, rand } from './util.js';
 import { HD_ASSETS } from './quality.js';
 import { headMesh } from './heads.js';
+import { figure, BONES } from './figures.js';
+const _inv = new THREE.Matrix4(), _q2 = new THREE.Quaternion(), _down = new THREE.Vector3(0, -1, 0);
 
 // ------------------------------------------------------------------ materials
 const shared = new Map();
@@ -55,46 +57,50 @@ export function blobShadow(w = 1, d = 1) {
 // ------------------------------------------------------------------ characters
 export const SPECS = {
   hammer: {
-    hd: true, headModel: 'hammer',
+    hd: true, headModel: 'hammer', figure: 'hammer',
     scale: 1.07, shoulders: 1.15, skin: 0xd9a07a, hair: 0x4a2c1a, hairStyle: 'mullet',
     jacket: 0x8a6038, shirt: 0xefe6cf, pants: 0x3d3a35, shoes: 0x2a1a10, jacketTex: 'corduroy',
     face: { brow: 'heavy', mouth: 'smirk', stubble: true, eye: '#3a5a80' }, gun: 'magnum',
   },
   delgado: {
-    hd: true, headModel: 'delgado',
+    hd: true, headModel: 'delgado', figure: 'delgado',
     scale: 0.96, skin: 0xf2c4a0, hair: 0xf0cf72, hairStyle: 'feathered',
     jacket: 0xd86fae, shirt: 0xffffff, pants: 0xf2eee4, shoes: 0xf2eee4, pads: true,
     face: { lipstick: true, mouth: 'flat', lashes: true, eye: '#2f7a4a', blush: true, shadowLid: true, hairline: 11 }, gun: 'pistol',
   },
   captain: {
+    hd: true, headModel: 'captain', figure: 'captain',
     scale: 1.0, girth: 1.22, skin: 0xc98a64, hair: 0x9a9a9a, hairStyle: 'bald',
     jacket: 0xf0efe6, shirt: 0xf0efe6, tie: 0x8a2222, pants: 0x4a4a52, shoes: 0x111111, suspenders: 0x553322,
     face: { mustache: true, brow: 'angry', mouth: 'frown', hairline: false }, gun: null,
   },
   duke: {
+    hd: true, headModel: 'duke', figure: 'duke',
     scale: 1.05, girth: 1.05, skin: 0xd2a07c, hair: 0x111111, hairStyle: 'pompadour',
     jacket: 0xf8f6ee, shirt: 0x161616, pants: 0xf8f6ee, shoes: 0xffffff, chain: true, collar: true,
     face: { shades: true, mouth: 'grin', mustache: 'thin' }, gun: 'gold',
   },
   // ---- Episode 2: "Death Wears Leg Warmers"
   vigor: {
+    hd: true, headModel: 'vigor', figure: 'vigor',
     scale: 1.1, shoulders: 1.3, skin: 0xd08a5a, hair: 0xe8c860, hairStyle: 'feathered',
     jacket: 0xd08a5a, shirt: 0x1a1a1a, pants: 0x1c2a8a, shoes: 0xffffff, legWarmers: 0xff3fa4, oneLegWarmer: true, sweatband: 0xffffff, chain: true,
     face: { mouth: 'grin', brow: 'heavy', mustache: 'thin', eye: '#2a6ab0' }, gun: 'gold',
   },
   candi: {
+    hd: true, headModel: 'candi', figure: 'candi',
     scale: 0.95, skin: 0xf0c0a0, hair: 0xd8502a, hairStyle: 'feathered',
     jacket: 0xf0c0a0, shirt: 0x14b8b0, pants: 0x14b8b0, shoes: 0xffffff, legWarmers: 0xffd23f, sweatband: 0xff3fa4,
     face: { lipstick: true, mouth: 'smirk', lashes: true, eye: '#2a6ab0', blush: true, shadowLid: true, hairline: 11 }, gun: null,
   },
   delgadoGym: {
-    hd: true, headModel: 'delgado',
+    hd: true, headModel: 'delgado', figure: 'delgadoGym',
     scale: 0.96, skin: 0xf2c4a0, hair: 0xf0cf72, hairStyle: 'feathered',
     jacket: 0xf2c4a0, shirt: 0xd86fae, pants: 0x2a1a4a, shoes: 0xffffff, legWarmers: 0xd86fae, sweatband: 0xffffff,
     face: { lipstick: true, mouth: 'flat', lashes: true, eye: '#2f7a4a', blush: true, shadowLid: true, hairline: 11 }, gun: null,
   },
   hammerGym: {
-    hd: true, headModel: 'hammer',
+    hd: true, headModel: 'hammer', figure: 'hammerGym',
     scale: 1.07, shoulders: 1.15, skin: 0xd9a07a, hair: 0x4a2c1a, hairStyle: 'mullet',
     jacket: 0x9a9aa2, shirt: 0x9a9aa2, pants: 0x9a9aa2, shoes: 0xffffff, sweatband: 0xff3fa4, stripes: true,
     face: { brow: 'heavy', mouth: 'flat', stubble: true, eye: '#3a5a80' }, gun: null,
@@ -223,8 +229,11 @@ export class Rig {
       shoes: L(spec.shoes ?? 0x1e1a18), hair: L(spec.hair ?? 0x222222),
     });
     if (HD_ASSETS && spec.hd) {
-      this.buildHD(spec, S, W, SH);
+      const fig = spec.figure ? figure(spec.figure) : null;
+      if (fig) this.buildSkinned(spec, fig, S);
+      else this.buildHD(spec, S, W, SH);
       this.finishRig(spec, S);
+      if (this.skin) this.syncSkin();
       return;
     }
     const legLen = 0.9 * S;
@@ -366,6 +375,65 @@ export class Rig {
     this.root.add(this.shadow);
 
     this.cur = { armL: [0, 0, 0.12], armR: [0, 0, -0.12], elL: -0.2, elR: -0.2, legL: 0, legR: 0, torso: [0, 0, 0] };
+  }
+
+  /**
+   * AI-generated, auto-rigged body (figures.js): the Rig's joints go where the body's joints were measured, and a
+   * SkinnedMesh follows them, so all poses work as before. The sculpted head sits on the neck.
+   */
+  buildSkinned(spec, fig, S) {
+    const J = fig.joints;
+    this.hips = new THREE.Group(); this.hips.position.copy(J.hip); this.body.add(this.hips);
+    const rel = (p) => p.clone().sub(J.hip);
+    this.legL = new THREE.Group(); this.legL.position.copy(rel(J.legL));
+    this.legR = new THREE.Group(); this.legR.position.copy(rel(J.legR));
+    this.hips.add(this.legL, this.legR);
+    this.torso = new THREE.Group(); this.hips.add(this.torso);
+    this.head = new THREE.Group();
+    // the sculpted head's short neck stub tucks into the body's neck (its chin lands where the generated chin was)
+    const headY = J.neck.y + 0.075 * S - (spec.headDrop ?? 0.055) * S;
+    this.head.position.set(0, headY - J.hip.y, 0);
+    this.torso.add(this.head);
+    this.buildHDHead(spec, S);
+    const mkArm = (shP, elP, wrP) => {
+      const sh = new THREE.Group(); sh.position.copy(rel(shP));
+      const el = new THREE.Group(); el.position.set(0, -shP.distanceTo(elP), 0); sh.add(el);
+      const hand = new THREE.Group(); hand.position.set(0, -elP.distanceTo(wrP) - 0.035 * S, 0); el.add(hand);
+      this.torso.add(sh);
+      return { sh, el, hand };
+    };
+    const aL = mkArm(J.shL, J.elL, J.wrL), aR = mkArm(J.shR, J.elR, J.wrR);
+    this.armL = aL.sh; this.elL = aL.el; this.armR = aR.sh; this.elR = aR.el;
+    this.handL = aL.hand; this.handR = aR.hand;
+
+    // bind pose: each bone at its measured joint, limbs pointing the way they point in the A-pose
+    const limb = (from, to) => new THREE.Matrix4().compose(from, _q2.setFromUnitVectors(_down, to.clone().sub(from).normalize()).clone(), new THREE.Vector3(1, 1, 1));
+    const at = (p) => new THREE.Matrix4().makeTranslation(p.x, p.y, p.z);
+    const bind = {
+      hips: at(J.hip), torso: at(J.hip), head: at(new THREE.Vector3(0, headY, 0)),
+      armL: limb(J.shL, J.elL), elL: limb(J.elL, J.wrL), armR: limb(J.shR, J.elR), elR: limb(J.elR, J.wrR),
+      legL: limb(J.legL, J.ankleL), legR: limb(J.legR, J.ankleR),
+    };
+    const bones = BONES.map(() => new THREE.Bone());
+    for (const b of bones) b.matrixWorldAutoUpdate = false;
+    const inverses = BONES.map((k) => bind[k].clone().invert());
+    const mat = fig.mat.clone();
+    const sm = new THREE.SkinnedMesh(fig.geo, mat);
+    sm.bindMode = 'detached';
+    sm.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
+    sm.frustumCulled = false;
+    this.root.add(sm);
+    const groups = { hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, elL: this.elL, armR: this.armR, elR: this.elR, legL: this.legL, legR: this.legR };
+    this.skin = { sm, bones, groups: BONES.map((k) => groups[k]) };
+    this.mats.jacket = mat; // hit flashes tint the body
+  }
+
+  /** Copy the joint groups' transforms (relative to the root) into the skin's bones. */
+  syncSkin() {
+    const k = this.skin;
+    this.root.updateMatrixWorld(true);
+    _inv.copy(this.root.matrixWorld).invert();
+    for (let i = 0; i < k.bones.length; i++) k.bones[i].matrixWorld.multiplyMatrices(_inv, k.groups[i].matrixWorld);
   }
 
   /**
@@ -545,7 +613,7 @@ export class Rig {
     // the AI-sculpted head, when it loaded, replaces the code-built one (same place on the neck)
     const sculpt = spec.headModel ? headMesh(spec.headModel) : null;
     if (sculpt) {
-      const H = (spec.headHeight ?? 0.42) * S;
+      const H = (spec.headHeight ?? (this.skin || spec.figure ? 0.39 : 0.42)) * S;
       sculpt.scale.setScalar(H);
       sculpt.position.set(0, -0.075 * S, spec.headZ ?? 0.0);
       this.head.add(sculpt);
@@ -707,6 +775,7 @@ export class Rig {
       for (const key of ['jacket', 'pants', 'skin', 'shirt']) this.mats[key].emissive.setHex(e);
       this._flashing = on;
     }
+    if (this.skin) this.syncSkin();
   }
 }
 

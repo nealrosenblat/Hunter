@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HD_ASSETS } from './quality.js';
 
-const URLS = { hammer: 'assets/heads/hammer.glb', delgado: 'assets/heads/delgado.glb' };
+const NAMES = ['hammer', 'delgado', 'captain', 'duke', 'vigor', 'candi'];
+const URLS = Object.fromEntries(NAMES.map((n) => [n, `assets/heads/${n}.glb`]));
 const loaded = {};
 
 /** Load every head; resolves even on failure (missing heads just fall back). */

@@ -7,6 +7,7 @@ import { preventZoom } from './nozoom.js';
 import { Graphics, GFX_MODES } from './gfx.js';
 import { setMaxAnisotropy } from './textures.js';
 import { loadHeads } from './heads.js';
+import { loadFigures } from './figures.js';
 import { newStats } from './stats.js';
 import { writeSave, clearSave, SAVE_SCENES } from './save.js';
 import { TitleScene } from './scenes/title.js';
@@ -275,5 +276,5 @@ window.game = game;
   const ep = EPISODES.find((e) => e.scenes.includes(first));
   if (ep) game.stats = newStats(ep.n);
   // the heroes' sculpted heads load first (they're small and local; a failure just keeps the code-built heads)
-  loadHeads().then(() => game.goto(first));
+  Promise.all([loadHeads(), loadFigures()]).then(() => game.goto(first));
 }

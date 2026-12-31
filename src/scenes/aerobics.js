@@ -216,7 +216,7 @@ export class AerobicsScene extends Scene {
       if (i % 3 === 2) spec = gymGoonSpec();
       else {
         const c = pick(LEOS);
-        spec = { ...SPECS.candi, scale: rand(0.93, 1.02), skin: pick([0xf0c0a0, 0xc58b62, 0x9a6a48, 0xe0b090]), hair: pick([0x111111, 0xd8502a, 0xf0cf72, 0x4a3020]), shirt: c, pants: pick([c, 0x222244, 0x111111]), legWarmers: pick(LEOS), sweatband: pick(LEOS), face: { ...SPECS.candi.face, lipstick: Math.random() < 0.7 } };
+        spec = { ...SPECS.candi, scale: rand(0.93, 1.02), skin: pick([0xf0c0a0, 0xc58b62, 0x9a6a48, 0xe0b090]), hair: pick([0x111111, 0xd8502a, 0xf0cf72, 0x4a3020]), shirt: c, pants: pick([c, 0x222244, 0x111111]), legWarmers: pick(LEOS), sweatband: pick(LEOS), face: { ...SPECS.candi.face, lipstick: Math.random() < 0.7 }, hd: false, headModel: null, figure: null }; // class members stay classic, not Candi clones
       }
       const r = mk(spec, x, z, Math.PI);
       return { rig: r, lag: rand(0.02, 0.12), pose: 'idle', poseT: 0, faceHam: false };

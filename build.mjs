@@ -1,7 +1,7 @@
 // Bundles the game into a single self-contained HTML file: dist/hammer-and-delgado.html
 // Usage: npm run build
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
 
 const result = await build({
   entryPoints: ['src/main.js'],
@@ -16,8 +16,13 @@ const js = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 // inline the bundled fonts so the single file needs nothing else
 const css = readFileSync('style.css', 'utf8').replace(/url\('(fonts\/[^']+\.woff2)'\)/g, (_, f) => `url(data:font/woff2;base64,${readFileSync(f).toString('base64')})`);
 // the heroes' sculpted heads ride along inside the file as data URIs (src/heads.js picks them up)
-const heads = Object.fromEntries(['hammer', 'delgado'].map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/heads/${n}.glb`).toString('base64')}`]));
-const headsScript = `<script>window.__HD_HEADS=${JSON.stringify(heads)};</script>\n`;
+const heads = Object.fromEntries(['hammer', 'delgado', 'captain', 'duke', 'vigor', 'candi']
+  .filter((n) => existsSync(`assets/heads/${n}.glb`))
+  .map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/heads/${n}.glb`).toString('base64')}`]));
+const figs = Object.fromEntries(['hammer', 'delgado', 'hammerGym', 'delgadoGym', 'captain', 'duke', 'vigor', 'candi']
+  .filter((n) => existsSync(`assets/figures/${n}.glb`))
+  .map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/figures/${n}.glb`).toString('base64')}`]));
+const headsScript = `<script>window.__HD_HEADS=${JSON.stringify(heads)};window.__HD_FIGS=${JSON.stringify(figs)};</script>\n`;
 const html = readFileSync('index.html', 'utf8')
   .replace(/<link rel="stylesheet" href="style.css">/, () => `<style>\n${css}\n</style>`)
   .replace(/<link rel="(manifest|apple-touch-icon|icon)"[^>]*>\n?/g, '')
@@ -38,7 +43,12 @@ const fragment = html
 writeFileSync('dist/fragment.html', fragment);
 console.log(`dist/fragment.html  ${(fragment.length / 1024).toFixed(0)} KB`);
 
-// The iPhone/iPad app (Capacitor) ships the single file as www/index.html.
+// The iPhone/iPad app (Capacitor) ships the page as www/index.html with the 3D characters as separate files
+// beside it (loading a 20 MB page with the models inlined would slow the app's start-up).
 mkdirSync('www', { recursive: true });
-writeFileSync('www/index.html', html);
-console.log(`www/index.html  (app build)`);
+writeFileSync('www/index.html', html.replace(headsScript, ''));
+for (const dir of ['assets/heads', 'assets/figures']) {
+  mkdirSync(`www/${dir}`, { recursive: true });
+  for (const f of readdirSync(dir)) if (f.endsWith('.glb')) copyFileSync(`${dir}/${f}`, `www/${dir}/${f}`);
+}
+console.log(`www/  (app build: index.html + ${readdirSync('www/assets/heads').length + readdirSync('www/assets/figures').length} character models)`);
