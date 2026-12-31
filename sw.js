@@ -1,6 +1,6 @@
 // Offline support. Network first (so you always get the newest version when online),
 // falling back to the cached copy when there's no connection.
-const CACHE = 'hammer-delgado-v13';
+const CACHE = 'hammer-delgado-v14';
 const CORE = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.module.min.js',
   'vendor/addons/postprocessing/EffectComposer.js', 'vendor/addons/postprocessing/Pass.js', 'vendor/addons/postprocessing/ShaderPass.js',
@@ -27,7 +27,7 @@ const CORE = [
   'fonts/bungee-latin-400-normal.woff2', 'fonts/courier-prime-latin-700-normal.woff2',
   'fonts/rubik-latin-500-normal.woff2', 'fonts/rubik-latin-700-normal.woff2', 'fonts/rubik-latin-900-normal.woff2',
   'src/main.js', 'src/input.js', 'src/audio.js', 'src/ui.js', 'src/touch.js', 'src/stats.js', 'src/scene.js',
-  'src/util.js', 'src/textures.js', 'src/models.js', 'src/env.js', 'src/fx.js', 'src/save.js', 'src/nozoom.js', 'src/episodes.js', 'src/gfx.js', 'src/quality.js', 'src/heads.js', 'src/figures.js', 'src/chaseassets.js', 'src/hdassets.js', 'src/boardwalk.js', 'src/hdlook.js', 'src/hdcars.js', 'src/hdprops.js', 'src/batch.js', 'src/river.js',
+  'src/util.js', 'src/textures.js', 'src/models.js', 'src/env.js', 'src/fx.js', 'src/save.js', 'src/nozoom.js', 'src/episodes.js', 'src/gfx.js', 'src/quality.js', 'src/heads.js', 'src/figures.js', 'src/chaseassets.js', 'src/hdassets.js', 'src/boardwalk.js', 'src/hdroom.js', 'src/hdwarehouse.js', 'src/hdgym.js', 'src/hdstudio.js', 'src/hdstreet.js', 'src/hdlook.js', 'src/hdcars.js', 'src/hdprops.js', 'src/batch.js', 'src/river.js',
   'src/scenes/title.js', 'src/scenes/credits.js', 'src/scenes/office.js', 'src/scenes/chase.js',
   'src/scenes/warehouse.js', 'src/scenes/ending.js', 'src/scenes/aerobics.js', 'src/scenes/gym.js',
 ];

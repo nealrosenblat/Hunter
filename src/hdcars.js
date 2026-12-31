@@ -99,7 +99,7 @@ export function hdBrougham() {
   const beam = new THREE.SpotLight(0xffe6c0, 95, 95, 0.5, 0.85, 1.0);
   beam.position.set(0, 0.95, 2.5); beam.target.position.set(0, -0.2, 26);
   body.add(beam, beam.target);
-  return { root, body, wheels, hood, trunk, door, bumperF, bumperR, mirror, antenna, brake: mat.userData.uBrake };
+  return { root, body, wheels, hood, trunk, door, bumperF, bumperR, mirror, antenna, beam, brake: mat.userData.uBrake };
 }
 
 /** The villains' sports car: the Duke's cream one, or Rick Vigor's white one with pink neon underneath. */

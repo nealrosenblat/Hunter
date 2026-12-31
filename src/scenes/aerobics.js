@@ -6,6 +6,8 @@ import { Scene } from '../scene.js';
 import { Rig, SPECS, dancerFigure, gymGoonSpec, M, B, box, cyl, texMat } from '../models.js';
 import { tex } from '../textures.js';
 import { makeSign } from '../env.js';
+import { hdReady } from '../hdassets.js';
+import { buildStudio } from '../hdstudio.js';
 import { clamp, rand, pick } from '../util.js';
 
 const BPM = 120;
@@ -120,7 +122,8 @@ export class AerobicsScene extends Scene {
     this.cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
     this.shotUntil = 0;
     this.camera.fov = 55;
-    this.build();
+    this.hd = hdReady() && g.gfx.hd;
+    if (this.hd) { this.look = { film: 1.0, bloom: 0.36, bloomFrom: 0.9, bloomRadius: 0.65, blur: 0 }; buildStudio(this); } else this.build();
     this.spawn();
     this.setShot('main');
     this.buildHud();
@@ -691,8 +694,8 @@ export class AerobicsScene extends Scene {
     }
     // neon pulse on the beat
     const pulse = playing ? 0.6 + Math.abs(Math.sin((Math.PI * T) / BEAT)) * 0.6 : 1;
-    this.discoLights[0].intensity = 9 * pulse;
-    this.discoLights[1].intensity = 7 * (playing ? 1.8 - pulse : 1);
+    this.discoLights[0].intensity = (this.hd ? 26 : 9) * pulse;
+    this.discoLights[1].intensity = (this.hd ? 20 : 7) * (playing ? 1.8 - pulse : 1);
     // camera with a gentle TV sway
     const c = this.camera;
     const sway = this.shotName === 'main' ? Math.sin(this.t * 0.35) * 0.25 : Math.sin(this.t * 0.6) * 0.04;

@@ -1,15 +1,20 @@
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { buildStreet } from '../env.js';
+import { hdReady } from '../hdassets.js';
+import { hdStreet } from '../hdstreet.js';
+import { hdBrougham } from '../hdcars.js';
 import { makeBrougham, Rig, SPECS } from '../models.js';
 
 export class EndingScene extends Scene {
   enter() {
     const g = this.game;
-    buildStreet(this.scene, { time: 'dusk', station: true, zMin: -100, zMax: 220 });
-    const car = (this.car = makeBrougham());
+    const hd = hdReady() && g.gfx.hd, street = { time: 'dusk', station: true, zMin: -100, zMax: 220 };
+    if (hd) { this.look = { film: 1.0, bloom: 0.34, bloomFrom: 0.9, bloomRadius: 0.65, blur: 0 }; hdStreet(this, street); } else buildStreet(this.scene, street);
+    const car = (this.car = hd ? hdBrougham() : makeBrougham());
     car.root.position.set(-4.4, 0, 14);
     this.scene.add(car.root);
+    if (hd) this.car.beam.intensity = 14;   // it isn't dark yet
     // the Brougham, as she is now
     const s = g.stats;
     car.wheels.forEach((w, i) => { if (i !== 2) w.hub.visible = false; });

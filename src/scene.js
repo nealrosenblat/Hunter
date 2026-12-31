@@ -18,9 +18,16 @@ export class Scene {
   }
   enter() {}
   update() {}
-  render() { this.game.renderView(this.scene, this.camera, 0, 0, 1, 1); }
+  render() {
+    if (this.room) this.preRender(this.camera);
+    this.game.renderView(this.scene, this.camera, 0, 0, 1, 1);
+    this.room?.end();
+  }
+  /** HD rooms and streets draw their reflection first. */
+  preRender(cam) { this.room?.begin(cam); }
   exit() {
     this.dead = true;
+    this.room?.dispose();
     disposeTree(this.scene);
   }
   /** Await a promise but abort the calling script if this scene has ended. */

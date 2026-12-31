@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { buildStreet } from '../env.js';
+import { hdReady } from '../hdassets.js';
+import { hdStreet } from '../hdstreet.js';
+import { hdBrougham } from '../hdcars.js';
 import { makeBrougham, Rig, SPECS } from '../models.js';
 import { FX } from '../fx.js';
 
@@ -10,10 +13,12 @@ const credit = (who, big, as, side = 'left') =>
 export class CreditsScene extends Scene {
   enter() {
     const g = this.game;
-    buildStreet(this.scene, { time: 'sunset', zMin: -120, zMax: 320 });
+    const hd = hdReady() && g.gfx.hd, street = { time: 'sunset', zMin: -120, zMax: 320 };
+    if (hd) { this.look = { film: 1.0, bloom: 0.34, bloomFrom: 0.9, bloomRadius: 0.65, blur: 0 }; hdStreet(this, street); } else buildStreet(this.scene, street);
     this.fx = new FX(this.scene, { lights: 0 });
-    this.car = makeBrougham();
+    this.car = hd ? hdBrougham() : makeBrougham();
     this.scene.add(this.car.root);
+    if (hd) this.car.beam.intensity = 14;   // it isn't dark yet
     this.hammer = new Rig(SPECS.hammer);
     this.delgado = new Rig(SPECS.delgado);
     this.captain = new Rig(SPECS.captain);

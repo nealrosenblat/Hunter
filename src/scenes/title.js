@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { buildStreet } from '../env.js';
+import { hdReady } from '../hdassets.js';
+import { hdStreet } from '../hdstreet.js';
+import { hdBrougham } from '../hdcars.js';
 import { makeBrougham, Rig, SPECS } from '../models.js';
 import { newStats } from '../stats.js';
 import { readSave, SAVE_SCENES } from '../save.js';
@@ -9,11 +12,13 @@ import { EPISODES, SELECTABLE } from '../episodes.js';
 export class TitleScene extends Scene {
   enter() {
     const g = this.game;
-    buildStreet(this.scene, { time: 'sunset' });
-    this.car = makeBrougham();
+    const hd = hdReady() && g.gfx.hd, street = { time: 'sunset' };
+    if (hd) { this.look = { film: 1.0, bloom: 0.34, bloomFrom: 0.9, bloomRadius: 0.65, blur: 0 }; hdStreet(this, street); } else buildStreet(this.scene, street);
+    this.car = hd ? hdBrougham() : makeBrougham();
     this.car.root.position.set(-2.6, 0, 20);
     this.car.root.rotation.y = 0.15;
     this.scene.add(this.car.root);
+    if (hd) this.car.beam.intensity = 14;   // it isn't dark yet
     this.hammer = new Rig(SPECS.hammer);
     this.hammer.root.position.set(-0.8, 0, 21.6);
     this.hammer.root.rotation.y = -0.4;

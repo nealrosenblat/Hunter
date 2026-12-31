@@ -27,7 +27,7 @@ export class Mirror {
     const e = cam.position.clone().sub(p); flip(e); m.position.copy(e.add(p));
     const f = flip(cam.getWorldDirection(new THREE.Vector3())); m.up.copy(flip(v2.set(0, 1, 0).applyQuaternion(cam.quaternion)));
     m.lookAt(v.copy(m.position).add(f));
-    m.near = 0.1; m.far = this.far; m.fov = cam.fov; m.aspect = cam.aspect; m.updateProjectionMatrix(); m.updateMatrixWorld();
+    m.near = 0.1; m.far = this.far; m.fov = 2 * Math.atan(1 / cam.projectionMatrix.elements[5]) * THREE.MathUtils.RAD2DEG; m.aspect = cam.aspect; m.updateProjectionMatrix(); m.updateMatrixWorld();
     this.uReflM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(m.projectionMatrix).multiply(m.matrixWorldInverse);
     const was = r.getRenderTarget(), sh = r.shadowMap.autoUpdate, vis = this.hidden.map((o) => o.visible);
     this.hidden.forEach((o) => { o.visible = false; });

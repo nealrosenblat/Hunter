@@ -3,6 +3,8 @@ import { Scene } from '../scene.js';
 import { Rig, SPECS, M, B, box, cyl, texMat } from '../models.js';
 import { tex } from '../textures.js';
 import { makeSign } from '../env.js';
+import { hdReady } from '../hdassets.js';
+import { buildOffice } from '../hdstudio.js';
 import { grade, GRADE_LINES, GRADE_LINES_2 } from '../stats.js';
 import { fmtMoney, fmtTime } from '../util.js';
 
@@ -18,7 +20,9 @@ const SHOTS = {
 export class OfficeScene extends Scene {
   enter() {
     const g = this.game;
-    this.build();
+    this.hd = hdReady() && g.gfx.hd;
+    let set = null;
+    if (this.hd) { this.look = { film: 1.0, bloom: 0.3, bloomFrom: 0.9, bloomRadius: 0.6, blur: 0 }; set = buildOffice(this); } else this.build();
     this.cap = new Rig(SPECS.captain);
     this.cap.root.position.set(0, 0, -2.9);
     this.ham = new Rig(SPECS.hammer);
@@ -34,7 +38,8 @@ export class OfficeScene extends Scene {
     this.setShot('wide');
     this.pausable = true;
     this.ep = this.params.ep === 2 ? 2 : 1;
-    if (this.ep === 2) {
+    if (this.ep === 2 && set) set.put('chair', 0, 0, -0.8, 0, 0.82);
+    else if (this.ep === 2) {
       // Accounting gave ONE chair back. It goes to whoever closes the case.
       const seat = box(0.55, 0.08, 0.5, M(0x7a2a2a)); seat.position.set(0, 0.48, -0.8); this.scene.add(seat);
       const back = box(0.55, 0.6, 0.08, M(0x7a2a2a)); back.position.set(0, 0.8, -1.03); this.scene.add(back);
