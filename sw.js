@@ -1,6 +1,6 @@
 // Offline support. Network first (so you always get the newest version when online),
 // falling back to the cached copy when there's no connection.
-const CACHE = 'hammer-delgado-v11';
+const CACHE = 'hammer-delgado-v12';
 const CORE = [
   './', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.module.min.js',
   'vendor/addons/postprocessing/EffectComposer.js', 'vendor/addons/postprocessing/Pass.js', 'vendor/addons/postprocessing/ShaderPass.js',
@@ -11,12 +11,14 @@ const CORE = [
   'assets/figures/hammer.glb', 'assets/figures/delgado.glb', 'assets/figures/hammerGym.glb', 'assets/figures/delgadoGym.glb',
   'assets/figures/captain.glb', 'assets/figures/duke.glb', 'assets/figures/vigor.glb', 'assets/figures/candi.glb',
   'assets/figures/goonLeather.glb', 'assets/figures/goonBomber.glb', 'assets/figures/goonDisco.glb', 'assets/figures/goonBlue.glb', 'assets/figures/goonZebra.glb', 'assets/figures/goonGreen.glb',
-  'assets/figures/dancerPurple.glb', 'assets/figures/dancerCoral.glb', 'assets/figures/dancerYellow.glb',
+  'assets/figures/dancerPurple.glb', 'assets/figures/dancerCoral.glb', 'assets/figures/dancerYellow.glb', 'assets/figures/worker.glb',
+  'assets/chase/brougham.glb', 'assets/chase/duke.glb', 'assets/chase/wagon.glb', 'assets/chase/concrete.jpg', 'assets/chase/concrete_n.jpg', 'assets/chase/tower.jpg', 'assets/chase/brick.jpg', 'assets/chase/ware.jpg',
+  'assets/chase/sky.jpg', 'assets/chase/box.jpg', 'assets/chase/drum.jpg', 'assets/chase/planks.jpg', 'assets/chase/frond.webp', 'assets/chase/graffiti.webp',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/bungee-latin-400-normal.woff2', 'fonts/courier-prime-latin-700-normal.woff2',
   'fonts/rubik-latin-500-normal.woff2', 'fonts/rubik-latin-700-normal.woff2', 'fonts/rubik-latin-900-normal.woff2',
   'src/main.js', 'src/input.js', 'src/audio.js', 'src/ui.js', 'src/touch.js', 'src/stats.js', 'src/scene.js',
-  'src/util.js', 'src/textures.js', 'src/models.js', 'src/env.js', 'src/fx.js', 'src/save.js', 'src/nozoom.js', 'src/episodes.js', 'src/gfx.js', 'src/quality.js', 'src/heads.js', 'src/figures.js',
+  'src/util.js', 'src/textures.js', 'src/models.js', 'src/env.js', 'src/fx.js', 'src/save.js', 'src/nozoom.js', 'src/episodes.js', 'src/gfx.js', 'src/quality.js', 'src/heads.js', 'src/figures.js', 'src/chaseassets.js', 'src/hdlook.js', 'src/hdcars.js', 'src/hdprops.js', 'src/batch.js', 'src/river.js',
   'src/scenes/title.js', 'src/scenes/credits.js', 'src/scenes/office.js', 'src/scenes/chase.js',
   'src/scenes/warehouse.js', 'src/scenes/ending.js', 'src/scenes/aerobics.js', 'src/scenes/gym.js',
 ];

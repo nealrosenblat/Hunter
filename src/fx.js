@@ -22,8 +22,49 @@ void main() {
   gl_FragColor = vec4(vColor.rgb, vColor.a * smoothstep(0.5, 0.18, d));
 }`;
 
+// High-quality particles (the HD chase): big ones become churning puffs of smoke or fire that break up as they fade,
+// small ones stay clean sparks.
+const HVERT = `
+attribute float size;
+attribute float seed;
+attribute vec4 pcolor;
+varying vec4 vColor;
+varying vec2 vS;
+uniform float scale;
+uniform float cap;
+void main() {
+  vColor = pcolor;
+  vS = vec2(seed, smoothstep(0.25, 0.6, size));
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = min(cap * 3.5, size * (1.0 + vS.y * 0.6) * scale / max(0.1, -mv.z));
+  vColor.a *= smoothstep(0.4, 3.0, -mv.z);
+  gl_Position = projectionMatrix * mv;
+}`;
+const HFRAG = `
+varying vec4 vColor;
+varying vec2 vS;
+float h21(vec2 p) { p = fract(p * vec2(0.1231, 0.4567)); p += dot(p, p + 45.32); return fract(p.x * p.y * 7.13); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c);
+  if (d > 0.5 || vColor.a < 0.004) discard;
+  float a = smoothstep(0.5, 0.18, d);
+  vec3 col = vColor.rgb;
+  if (vS.y > 0.0) {
+    float an = vS.x * 6.28, cs = cos(an), sn = sin(an);
+    vec2 q = mat2(cs, -sn, sn, cs) * c * 5.0 + vS.x * 91.0;
+    float n = vn(q) * 0.5 + vn(q * 2.1 + 3.0) * 0.3 + vn(q * 4.3 + 7.0) * 0.2;
+    float puff = smoothstep(0.0, 0.42, (1.0 - d * 2.0) * 0.9 + (n - 0.5) * 1.1 - 0.12);
+    a = mix(a, puff, vS.y);
+    col *= mix(1.0, 0.45 + 1.1 * n + 0.35 * -c.y, vS.y);
+  }
+  gl_FragColor = vec4(col, vColor.a * a);
+}`;
+
 class Particles {
-  constructor(scene, cap, additive) {
+  constructor(scene, cap, additive, hq = false) {
     this.cap = cap;
     this.n = 0;
     this.pos = new Float32Array(cap * 3);
@@ -42,10 +83,12 @@ class Particles {
     g.setAttribute('position', this.aPos);
     g.setAttribute('pcolor', this.aCol);
     g.setAttribute('size', this.aSize);
+    this.seed = new Float32Array(cap);
+    if (hq) { this.aSeed = new THREE.BufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage); g.setAttribute('seed', this.aSeed); }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     this.mat = new THREE.ShaderMaterial({
       uniforms: PU,
-      vertexShader: PVERT, fragmentShader: PFRAG,
+      vertexShader: hq ? HVERT : PVERT, fragmentShader: hq ? HFRAG : PFRAG,
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
@@ -61,7 +104,9 @@ class Particles {
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.life[i] = life; this.maxLife[i] = life;
+    if (this.aSeed) this.seed[i] = Math.random();
     this.size[i] = size; this.grav[i] = grav; this.grow[i] = grow;
+    if (this.dim && size < 1.1) { r *= this.dim; g *= this.dim; b *= this.dim; }
     this.base[i * 4] = r; this.base[i * 4 + 1] = g; this.base[i * 4 + 2] = b; this.base[i * 4 + 3] = a;
   }
   update(dt) {
@@ -88,11 +133,13 @@ class Particles {
     }
     for (let k = this.n; k < Math.min(this.cap, this.n + 64); k++) this.col[k * 4 + 3] = 0;
     this.aPos.needsUpdate = this.aCol.needsUpdate = this.aSize.needsUpdate = true;
+    if (this.aSeed) this.aSeed.needsUpdate = true;
     this.points.geometry.setDrawRange(0, this.n);
   }
   copy(from, to) {
     for (let k = 0; k < 3; k++) { this.pos[to * 3 + k] = this.pos[from * 3 + k]; this.vel[to * 3 + k] = this.vel[from * 3 + k]; }
     for (let k = 0; k < 4; k++) this.base[to * 4 + k] = this.base[from * 4 + k];
+    this.seed[to] = this.seed[from];
     this.life[to] = this.life[from]; this.maxLife[to] = this.maxLife[from];
     this.size[to] = this.size[from]; this.grav[to] = this.grav[from]; this.grow[to] = this.grow[from];
   }
@@ -110,17 +157,19 @@ TRACER_GEO.userData.keep = true;
 const _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
 
 export class FX {
-  constructor(scene, { lights = 2 } = {}) {
+  constructor(scene, { lights = 2, hq = false } = {}) {
     this.scene = scene;
-    this.soft = new Particles(scene, 1400, false);
-    this.glow = new Particles(scene, 900, true);
+    this.hq = hq;
+    this.soft = new Particles(scene, 1400, false, hq);
+    this.glow = new Particles(scene, 900, true, hq);
+    if (hq) this.soft.dim = 0.5;   // dust and smoke are lit by street lamps here, not by daylight
     this.debris = [];
     this.balls = [];
     this.tracers = [];
     this.flashes = [];
     this.lights = [];
     for (let i = 0; i < lights; i++) {
-      const l = new THREE.PointLight(0xffaa55, 0, 18, 1.6);
+      const l = new THREE.PointLight(0xffaa55, 0, hq ? 60 : 18, 1.6);
       scene.add(l);
       this.lights.push({ l, t: 0 });
     }
@@ -154,7 +203,21 @@ export class FX {
     }
   }
 
+  /** Layered fireball: white-hot core, rolling fire, black smoke, embers. */
+  explosionHQ(p, scale) {
+    const R = (k) => rand(-k, k) * scale;
+    for (let i = 0; i < 9; i++) this.glow.spawn(p.x + R(0.5), p.y + 0.7 + R(0.4), p.z + R(0.5), R(4), rand(1, 5), R(4), rand(0.14, 0.26), 1.3 * scale, 1.5, 0.9, 0.35, 0.8, 0, 9 * scale);
+    for (let i = 0; i < 30; i++) this.glow.spawn(p.x + R(0.8), p.y + 0.6 + rand(0, 1) * scale, p.z + R(0.8), R(6), rand(1.5, 8), R(6), rand(0.35, 0.95), rand(0.9, 1.7) * scale, rand(0.6, 0.9), rand(0.16, 0.3), 0.025, 0.62, -2.5, 2.6 * scale);
+    for (let i = 0; i < 26; i++) this.soft.spawn(p.x + R(1.2), p.y + rand(0.8, 2.6) * scale, p.z + R(1.2), R(3), rand(2, 6), R(3), rand(1.1, 2.6), rand(1.2, 2.2) * scale, 0.05, 0.042, 0.04, 0.85, -1, 2.2 * scale);
+    for (let i = 0; i < 70 * scale; i++) this.glow.spawn(p.x, p.y + 0.6, p.z, R(11), rand(2, 14) * scale, R(11), rand(0.5, 1.4), rand(0.04, 0.11), 3, rand(1, 1.8), 0.35, 1, 14);
+    const L = this.lights.reduce((a, b) => (a.t < b.t ? a : b));
+    L.l.position.set(p.x, p.y + 2.5, p.z);
+    L.t = 0.8;
+    L.l.intensity = 240 * scale;
+  }
+
   explosion(p, scale = 1) {
+    if (this.hq) { this.explosionHQ(p, scale); return; }
     for (const [color, s0, s1, life] of [[0xffd040, 0.4, 2.6, 0.35], [0xff6a1a, 0.6, 3.4, 0.55], [0x552211, 0.8, 4.2, 0.9]]) {
       const m = new THREE.Mesh(this.fireGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
       m.position.copy(p); m.position.y += 0.6 * scale;

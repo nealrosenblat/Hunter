@@ -6,6 +6,11 @@ import { makeBrougham, makeSportsCar, makeWagon, Rig, SPECS, M, B, box, cardboar
 import { tex, texR, texFresh } from '../textures.js';
 import { clamp, lerp, rand, pick, damp, wrapAngle, fmtMoney } from '../util.js';
 import { addCollateral } from '../stats.js';
+import { figure } from '../figures.js';
+import { chaseAssetsReady } from '../chaseassets.js';
+import { River } from '../river.js';
+import { hdBrougham, hdSportsCar, hdWagon } from '../hdcars.js';
+import { hdBoxes, hdDrum, hdTires, hdCart, hdFruitCart, hdPane } from '../hdprops.js';
 
 const FLOOR = 12, SLOPE = 0.7, WALL = 19.2;
 const heightAt = (d) => { const a = Math.abs(d); return a <= FLOOR ? 0 : (Math.min(a, 20) - FLOOR) * SLOPE; };
@@ -80,14 +85,16 @@ export class ChaseScene extends Scene {
     this.ep = this.params.ep === 2 ? 2 : 1;
     this.T = EP[this.ep];
     this.track = new Track(this.ep === 2 ? 0.3 : 0.45);
+    this.hd = this.ep === 1 && chaseAssetsReady() && g.gfx.hd;   // the photoreal river; otherwise the classic one
     this.buildWorld();
-    this.fx = new FX(this.scene, { lights: 2 });
+    this.fx = new FX(this.scene, { lights: 2, hq: this.hd });
+    if (this.hd) { this.fx.groundY = (p) => this.river.groundAt(p); this.look = { film: 1.0, bloom: 0.42, bloomFrom: 0.9, bloomRadius: 0.7, blur: 0 }; }
     this.fx.setScale(g.H * 0.85);
 
-    this.car = makeBrougham();
+    this.car = this.hd ? hdBrougham() : makeBrougham();
     this.scene.add(this.car.root);
     this.pc = { s: 40, d: -4, psi: 0, v: 0, damage: 0, hitCD: 0, wallCD: 0, ramCD: 0, roll: 0, pitch: 0, steer: 0, broke: new Set() };
-    this.dukeCar = this.ep === 2 ? makeSportsCar(0xfaf8f4, '#ff3fa4') : makeSportsCar();
+    this.dukeCar = this.hd ? hdSportsCar() : this.ep === 2 ? makeSportsCar(0xfaf8f4, '#ff3fa4') : makeSportsCar();
     this.scene.add(this.dukeCar.root);
     this.duke = { s: 76, d: 2, v: 0, targetD: 2, psi: 0, grit: 100, weaveT: 2, goonT: 4, spin: 0, wrecked: false };
     this.shots = [];
@@ -116,6 +123,7 @@ export class ChaseScene extends Scene {
   // ------------------------------------------------------------------ world
   buildWorld() {
     if (this.ep === 2) return this.buildBoardwalk();
+    if (this.hd) { this.river = new River(this.game, this.scene, this.track); this.bridges = this.river.bridges; return; }
     const s = this.scene, T = this.track;
     // day-for-night: obviously daylight, tinted blue, as was the custom
     s.fog = new THREE.Fog(0x4a6a9a, 70, 420);
@@ -304,6 +312,11 @@ export class ChaseScene extends Scene {
     const T = this.track;
     this.obs = [];
     for (const sv of this.bridges) {
+      if (this.hd) {
+        const layout = pick([[-8, 8], [0], [-6, 6], [-10, 0, 10]]);
+        this.river.bridge(sv, layout).forEach((mesh, i) => this.obs.push({ type: 'pillar', s: sv, d: layout[i], r: 1.0, rl: 1.0, alive: true, solid: true, mesh }));
+        continue;
+      }
       const yaw = T.world(sv, 0, _v);
       const deck = box(74, 1.4, 10, M(0x8a857c, { map: tex('concrete') }));
       deck.position.set(_v.x, 9.6, _v.z); deck.rotation.y = yaw;
@@ -359,17 +372,17 @@ export class ChaseScene extends Scene {
   addObs(type, s, d) {
     const o = { type, s, d, alive: true, r: 0.7, rl: 0.6, value: 80, label: '', mesh: null, v: 0 };
     switch (type) {
-      case 'boxes': o.mesh = cardboardStack(); o.value = 80; o.label = 'CARDBOARD BOXES'; break;
-      case 'cart': o.mesh = shoppingCart(); o.r = 0.5; o.value = 120; o.label = 'SHOPPING CART'; break;
-      case 'tires': o.mesh = tireStack(); o.r = 0.6; o.value = 60; o.label = 'TIRE STACK'; break;
+      case 'boxes': o.mesh = this.hd ? hdBoxes() : cardboardStack(); o.value = 80; o.label = 'CARDBOARD BOXES'; break;
+      case 'cart': o.mesh = this.hd ? hdCart() : shoppingCart(); o.r = 0.5; o.value = 120; o.label = 'SHOPPING CART'; break;
+      case 'tires': o.mesh = this.hd ? hdTires() : tireStack(); o.r = 0.6; o.value = 60; o.label = 'TIRE STACK'; break;
       case 'barrels': {
         o.mesh = new THREE.Group();
-        for (let i = 0; i < 3; i++) { const b = barrel(); b.position.set(rand(-0.6, 0.6), 0, rand(-0.5, 0.5)); o.mesh.add(b); }
+        for (let i = 0; i < 3; i++) { const b = this.hd ? hdDrum() : barrel(); b.position.set(rand(-0.6, 0.6), 0, rand(-0.5, 0.5)); o.mesh.add(b); }
         o.r = 0.9; o.value = 300; o.label = 'OIL DRUMS';
         break;
       }
       case 'wagon': {
-        const w = makeWagon(pick([0x3a6a9a, 0xc8b88a, 0x7a2a2a, 0x4a6a3a, 0xd0d0c8]));
+        const w = this.hd ? hdWagon(pick([0xffffff, 0xb8c8d8, 0xe0b8a0, 0xb8c8a8])) : makeWagon(pick([0x3a6a9a, 0xc8b88a, 0x7a2a2a, 0x4a6a3a, 0xd0d0c8]));
         o.car = w; o.mesh = w.root; o.r = 1.0; o.rl = 2.6; o.value = 4500; o.label = 'STATION WAGON';
         o.v = rand(14, 19);
         o.d = Math.round(d / 4) * 4;
@@ -413,14 +426,15 @@ export class ChaseScene extends Scene {
         break;
       }
       case 'fruit': {
-        const f = fruitCart();
+        const f = this.hd ? hdFruitCart() : fruitCart();
         o.fc = f; o.mesh = f.g; o.r = 1.1; o.rl = 0.7; o.value = 1200; o.label = 'FRUIT CART';
         break;
       }
       case 'glass': {
         const g = new THREE.Group();
-        const pane = glassPane(); pane.position.y = 1.25; g.add(pane);
-        const w1 = new Rig(SPECS.worker), w2 = new Rig({ ...SPECS.worker, capColor: 0xcc3322, jacket: 0xc89a5a });
+        const pane = this.hd ? hdPane() : glassPane(); pane.position.y = 1.25; g.add(pane);
+        const look = this.hd && figure('worker') ? { hd: true, figure: 'worker' } : {};
+        const w1 = new Rig({ ...SPECS.worker, ...look }), w2 = new Rig({ ...SPECS.worker, ...look, capColor: 0xcc3322, jacket: 0xc89a5a });
         w1.root.position.set(1.65, 0, 0); w1.root.rotation.y = -Math.PI / 2;
         w2.root.position.set(-1.65, 0, 0); w2.root.rotation.y = Math.PI / 2;
         g.add(w1.root, w2.root);
@@ -817,7 +831,8 @@ export class ChaseScene extends Scene {
       this.fx.smoke(_v, 0.5, [0.2, 0.2, 0.22]);
     }
 
-    this.waterMat.map.offset.y -= dt * 0.25;
+    if (this.hd) this.updateHd(dt, brk, thr);
+    else this.waterMat.map.offset.y -= dt * 0.25;
     this.fx.update(dt);
     this.updateCamera(dt);
     if (this.skyline) this.skyline.position.set(this.camera.position.x, 50, this.camera.position.z);
@@ -836,6 +851,42 @@ export class ChaseScene extends Scene {
         g.fail('HE GOT AWAY!', 'You let a man in a <i>white leisure suit</i> outrun the Brougham.');
       }
     }
+  }
+
+  /** HD extras: brake lights, tyre spray and dust, speed blur, and the lamps that light the cars. */
+  updateHd(dt, brk, thr) {
+    const pc = this.pc, duke = this.duke;
+    this.river.update(dt, this.phase === 'intro' ? duke.s - 20 : pc.s);
+    // props far away are only specks, so skip them
+    const at = this.phase === 'intro' ? duke.s : pc.s;
+    for (const o of this.obs) if (o.alive && !o.solid) o.mesh.visible = o.s > at - 40 && o.s < at + 230;
+    this.car.brake.value = damp(this.car.brake.value, brk > 0.1 || this.phase === 'end' ? 6 : 1.6, 14, dt);
+    this.dukeCar.brake.value = duke.wrecked ? 6 : 2.2;
+    this.look.blur = damp(this.look.blur, this.phase === 'drive' ? clamp((pc.v - 18) / 34, 0, 1) * 0.045 : 0, 4, dt);
+    const spray = (car, v, d) => {
+      if (v < 9) return;
+      const wet = Math.abs(d) < 3.8, n = Math.min(3, dt * (wet ? 60 : 16) * (v / 45));
+      for (let k = n; k > Math.random(); k--) {
+        const w = car.wheels[2 + (Math.random() < 0.5 ? 0 : 1)];
+        w.g.getWorldPosition(_v);
+        const yaw = car.root.rotation.y, f = v * 0.45, sx = Math.sign(w.g.position.x);
+        const vx = Math.sin(yaw) * f + Math.cos(yaw) * sx * rand(0, 2.4), vz = Math.cos(yaw) * f - Math.sin(yaw) * sx * rand(0, 2.4);
+        if (wet) {
+          this.fx.soft.spawn(_v.x, _v.y - 0.2, _v.z, vx, rand(1, 3.4), vz, rand(0.25, 0.5), rand(0.28, 0.5), 0.55, 0.5, 0.47, 0.17, 5, 1.7);
+          this.fx.glow.spawn(_v.x, _v.y - 0.2, _v.z, vx + rand(-1, 1), rand(1.5, 5), vz + rand(-1, 1), rand(0.3, 0.6), 0.035, 0.6, 0.45, 0.3, 0.8, 14);
+        } else this.fx.soft.spawn(_v.x, _v.y - 0.2, _v.z, vx, rand(0.3, 1), vz, rand(0.3, 0.7), rand(0.3, 0.5), 0.32, 0.27, 0.21, 0.12, 0, 1.5);
+      }
+    };
+    spray(this.car, pc.v, pc.d);
+    spray(this.dukeCar, duke.v, duke.d);
+  }
+  render() {
+    if (this.hd && this.game.gfx.hd) this.river.renderReflection(this.camera);
+    super.render();
+  }
+  exit() {
+    if (this.river) this.river.dispose();
+    super.exit();
   }
 
   updateDuke(dt) {
@@ -1114,9 +1165,12 @@ export class ChaseScene extends Scene {
         break;
       }
       default:
-        want.copy(carP).addScaledVector(f, -8.6).add(new THREE.Vector3(0, 3.4, 0));
+        want.copy(carP).addScaledVector(f, this.hd ? -7.6 : -8.6).add(new THREE.Vector3(0, this.hd ? 2.75 : 3.4, 0));
         look.copy(carP).addScaledVector(f, 9).add(new THREE.Vector3(0, 1.0, 0));
     }
+    // HD: ride along with the car so it stays large in the frame at speed; only turns and bumps lag behind
+    if (this.hd && this.camMode === 'chase' && this.lastCarP) cam.position.addScaledVector(_v2.subVectors(carP, this.lastCarP), 0.8);
+    (this.lastCarP ||= new THREE.Vector3()).copy(carP);
     if (snap) cam.position.copy(want);
     else cam.position.lerp(want, 1 - Math.exp(-(this.camMode === 'chase' ? 7 : 3) * dt));
     this.shake = Math.max(0, this.shake - dt * 2.5);

@@ -38,19 +38,28 @@ const FilmShader = {
     uRes: { value: new THREE.Vector2(1, 1) },
     uGrain: { value: 0.035 },
     uVignette: { value: 0.22 },
+    uFilm: { value: 0 },   // filmic tone curve for scenes with real light levels (0 = off)
+    uBlur: { value: 0 },   // speed blur towards the edges of the screen (0 = off)
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uGrain, uVignette;
+    uniform float uTime, uGrain, uVignette, uFilm, uBlur;
     uniform vec2 uRes;
     varying vec2 vUv;
     vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec3 c = max(texture2D(tDiffuse, vUv).rgb, 0.0);
+      if (uBlur > 0.0) {
+        vec2 dir = (vUv - vec2(0.5, 0.56)); dir *= uBlur * smoothstep(0.12, 0.7, length(dir));
+        float j = hash(gl_FragCoord.xy) - 0.5;
+        for (int i = 1; i < 7; i++) c += max(texture2D(tDiffuse, vUv - dir * (float(i) + j) / 6.0).rgb, 0.0);
+        c /= 7.0;
+      }
+      if (uFilm > 0.0) { c *= uFilm; c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); }
       // soft shoulder above 0.8 so bloom and bright highlights roll off instead of clipping
       vec3 k = vec3(0.8);
       c = mix(c, k + (1.0 - k) * (1.0 - exp(-(c - k) / (1.0 - k))), step(k, c));
@@ -225,6 +234,10 @@ export class Graphics {
     this.updateShadows(rdt);
     if (this.hd) {
       this.film.uniforms.uTime.value += rdt;
+      const L = s.look || {};
+      this.bloom.strength = L.bloom ?? 0.32; this.bloom.threshold = L.bloomFrom ?? 0.82; this.bloom.radius = L.bloomRadius ?? 0.55;
+      this.film.uniforms.uFilm.value = L.film ?? 0;
+      this.film.uniforms.uBlur.value = L.blur ?? 0;
       this.composer.render(rdt);
     } else {
       this.renderer.setRenderTarget(null);

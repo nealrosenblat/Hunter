@@ -32,6 +32,7 @@ const FIGS = {
   dancerPurple: { url: 'assets/figures/dancerPurple.glb', height: 1.97 * 0.95, whole: true },
   dancerCoral: { url: 'assets/figures/dancerCoral.glb', height: 1.97 * 0.93, whole: true },
   dancerYellow: { url: 'assets/figures/dancerYellow.glb', height: 1.97 * 0.92, whole: true },
+  worker: { url: 'assets/figures/worker.glb', height: 1.97 * 1.0, whole: true, beltX: 0.175 },
   goonGreen: { url: 'assets/figures/goonGreen.glb', height: 1.97 * 0.99, whole: true },
 };
 const loaded = {};
@@ -150,7 +151,7 @@ function skinTone(geo, map, neckY, height) {
   } catch (_) { return null; }
 }
 
-function analyze(root, height, { whole = false, bare = false } = {}) {
+function analyze(root, height, { whole = false, bare = false, beltX = 0 } = {}) {
   let mesh = null;
   root.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
   if (!mesh) throw new Error('no mesh');
@@ -319,6 +320,7 @@ function analyze(root, height, { whole = false, bare = false } = {}) {
     const along = (ax1 - torsoEdge) * Math.abs(ax3.x) + (Y[i] - armpitY) * ax3.y;
     let wArm = smooth(-0.045, 0.045, along);
     if (Y[i] < armpitY && ax1 < divider(Y[i], X[i] >= 0 ? 1 : -1)) wArm = Math.min(wArm, 0.5) * (1 - smooth(0, 0.05, armpitY - Y[i]));
+    if (beltX && Y[i] < 0.6 && ax1 < beltX) wArm = 0;   // a tool belt that sticks out past the hips is not an arm
     if (wArm > 1e-3 && Y[i] < neckY && t < 1.25) {
       const up = side === 'L' ? B.armL : B.armR, fo = side === 'L' ? B.elL : B.elR;
       const wFore = smooth(0.4, 0.54, t);
