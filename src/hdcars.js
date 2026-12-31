@@ -102,8 +102,9 @@ export function hdBrougham() {
   return { root, body, wheels, hood, trunk, door, bumperF, bumperR, mirror, antenna, brake: mat.userData.uBrake };
 }
 
-export function hdSportsCar() {
-  const mat = paint(srcMat('duke'), { tailZ: -2.0, tailY: [0.62, 0.86], rough: 0.7, color: 0xe4e2de });
+/** The villains' sports car: the Duke's cream one, or Rick Vigor's white one with pink neon underneath. */
+export function hdSportsCar(vigor = false) {
+  const mat = paint(srcMat('duke'), { tailZ: -2.0, tailY: [0.62, 0.86], rough: 0.7, color: vigor ? 0xffffff : 0xe4e2de });
   const { root, body } = base('duke', mat);
   const wheels = wheelsFor('duke', body, mat, false);
   for (const sx of [-1, 1]) {
@@ -111,6 +112,7 @@ export function hdSportsCar() {
     const t = glowSprite(0xff2010, 1.0, 0.7); t.position.set(sx * 0.6, 0.74, -2.34); body.add(t);
   }
   const pool = lightPool(0xffe6c0, 9, 26, 0.35); pool.position.z = 13; root.add(pool);
+  if (vigor) { const u = lightPool(0xff2fa0, 5.4, 8.4, 1.5); u.position.y = 0.05; root.add(u); }
   return { root, body, wheels, brake: mat.userData.uBrake };
 }
 

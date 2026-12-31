@@ -14,14 +14,14 @@ const HAZE = 0x1d1a24;
 const BANK = 6.4;
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float h21(vec2 p) { p = fract(p * vec2(0.1231, 0.4567)); p += dot(p, p + 45.32); return fract(p.x * p.y * 7.13); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { return vn(p) * 0.55 + vn(p * 2.13 + 17.0) * 0.28 + vn(p * 4.41 + 5.0) * 0.17; }`;
 
 /** Light from the street lamps, from the position along the track (t = distance along, offset across, height). */
-const LAMPS = /* glsl */ `
+export const LAMPS = /* glsl */ `
 uniform vec3 uLC;
 uniform float uBr[12];
 vec3 lampsAt(vec3 t, vec3 n) {
@@ -54,18 +54,27 @@ function rippleTex() {
   return t;
 }
 
-const C = (h, k = 1) => new THREE.Color(h).multiplyScalar(k);
+export const C = (h, k = 1) => new THREE.Color(h).multiplyScalar(k);
 
 export class River {
   constructor(game, scene, track) {
     this.game = game; this.scene = scene; this.track = track;
     this.t = 0; this.s = 0;
+    this.sprites = [];   // point sprites, sized in screen pixels
     this.hidden = [];    // things left out of the reflection
     this.uTime = { value: 0 };
     this.uBr = { value: new Array(12).fill(-9999) };
     this.uRefl = { value: null };
     this.uReflM = { value: new THREE.Matrix4() };
     this.ripple = rippleTex();
+    this.build();
+    this.reflection();
+  }
+  get bank() { return BANK; }   // height of the ground the lamps and palms stand on
+  baseAt(side) { return this.bank; }
+
+  build() {
+    const { scene, track } = this;
     scene.fog = new THREE.Fog(HAZE, 60, 640);
     this.bridges = [];
     for (let s = 330; s < track.length - 250; s += rand(380, 480)) this.bridges.push(s);
@@ -79,7 +88,6 @@ export class River {
     this.city();
     this.palms();
     this.pylons();
-    this.reflection();
   }
 
   // ---------------------------------------------------------------- sky and light
@@ -108,22 +116,25 @@ export class River {
         }`,
       side: THREE.BackSide, depthWrite: false, fog: false,
     });
+    this.dome(mat, 0x2a2018, 0.8);
+  }
+  /** Sky dome from a material, and what shiny things reflect: that sky, dark ground, and rows of warm lamps. */
+  dome(mat, wallCol, power) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 20), mat);
     m.renderOrder = -10; m.frustumCulled = false;
     this.skyMesh = m;
     this.scene.add(m);   // must stay the scene's first child: chase.js keeps it centred on the camera
-    // what shiny things reflect: the sky, dark ground, and rows of warm lamps
     const e = new THREE.Scene(), sk = new THREE.Mesh(m.geometry, mat); sk.scale.setScalar(0.1); e.add(sk);
     const g = new THREE.Mesh(new THREE.CircleGeometry(79, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x15120f })); g.position.y = -2; e.add(g);
     const lamp = new THREE.MeshBasicMaterial({ color: LAMP.color.clone().multiplyScalar(26) });
     for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(5, 1.2, 2.4), lamp); b.position.set(sx * 20, 13, -50 + i * 20 + sx * 5); e.add(b); }
-    const wall = new THREE.MeshBasicMaterial({ color: 0x2a2018 });
+    const wall = new THREE.MeshBasicMaterial({ color: wallCol });
     for (const sx of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(1, 9, 150), wall); b.position.set(sx * 24, 1, 0); e.add(b); }
     const pm = new THREE.PMREMGenerator(this.game.renderer);
     this.envRT = pm.fromScene(e, 0.02, 0.1, 200);
     pm.dispose(); lamp.dispose(); wall.dispose(); g.material.dispose();
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.8;
+    this.scene.environmentIntensity = power;
   }
 
   lights() {
@@ -341,7 +352,7 @@ export class River {
     const list = [], heads = [], cones = [], P = []; this.lampPos = [];
     for (const side of [-1, 1]) for (let s = LAMP.off[side]; s < T.length; s += LAMP.period) {
       const yaw = T.world(s, side * 22.2, v);
-      list.push([s, new THREE.Matrix4().compose(V(v.x, BANK, v.z), new THREE.Quaternion().setFromAxisAngle(UP, yaw + (side > 0 ? Math.PI : 0)), V(1, 1, 1))]);
+      list.push([s, new THREE.Matrix4().compose(V(v.x, this.baseAt(side), v.z), new THREE.Quaternion().setFromAxisAngle(UP, yaw + (side > 0 ? Math.PI : 0)), V(1, (LAMP.y - this.baseAt(side)) / (LAMP.y - BANK), 1))]);
       T.world(s, side * LAMP.d, v2);
       const p = V(v2.x, LAMP.y, v2.z); this.lampPos.push({ s, p }); P.push(p.x, p.y, p.z);
     }
@@ -360,7 +371,7 @@ export class River {
     // halos
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     this.halo = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTex(), color: LAMP.color.clone().multiplyScalar(1.5), size: 6.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    this.halo.renderOrder = 4; this.halo.frustumCulled = false; this.scene.add(this.halo);
+    this.halo.renderOrder = 4; this.halo.frustumCulled = false; this.scene.add(this.halo); this.sprites.push(this.halo.material);
   }
 
   /** Arched viaduct over the river. layout: offsets of its piers. Returns the pier meshes. */
@@ -397,7 +408,7 @@ export class River {
     for (const p of gl) g.add(new THREE.Mesh(p.geo(), S(0xffffff, 0.5, 0.6, { vertexColors: true })));
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     const pts = new THREE.Points(pg, this.globeM ||= new THREE.PointsMaterial({ map: glowTex(), color: new THREE.Color(1, 0.72, 0.4).multiplyScalar(4), size: 3.4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    pts.renderOrder = 4; g.add(pts);
+    pts.renderOrder = 4; g.add(pts); if (!this.sprites.includes(this.globeM)) this.sprites.push(this.globeM);
     return layout.map((d) => {
       const y = T.world(s, d, v), p = new Batch();
       p.box(0, 0, 0, 0, 2.3, 0.5, 2.3, c); p.box(0, 0.5, 0, 0, 1.8, 5.9, 1.8, c); p.box(0, 5.5, 0, 0, 2.3, 0.35, 9.2, c);
@@ -478,21 +489,34 @@ export class River {
     // blinking aircraft beacons
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(red, 3));
     this.beacons = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTex(), color: 0xff2a18, size: 5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    this.beacons.frustumCulled = false; this.beacons.renderOrder = 4; this.scene.add(this.beacons);
+    this.beacons.frustumCulled = false; this.beacons.renderOrder = 4; this.scene.add(this.beacons); this.sprites.push(this.beacons.material);
   }
 
   palms() {
-    const T = this.track, kinds = [0, 1, 2].map(() => this.palmGeo(rand(10, 15))), lists = [[], [], []];
+    const T = this.track, spots = [];
     for (let s = 6; s < T.length; s += rand(10, 24)) for (const side of [-1, 1]) {
       if (Math.random() < 0.3 || this.bridges.some((b) => Math.abs(b - s) < 8)) continue;
       T.world(s + rand(-4, 4), side * rand(23.2, 28), v);
-      const k = Math.floor(rand(0, 3)), sc = rand(0.85, 1.2);
-      lists[k].push(new THREE.Matrix4().compose(new THREE.Vector3(v.x, BANK, v.z), new THREE.Quaternion().setFromAxisAngle(UP, rand(0, 6.28)), new THREE.Vector3(sc, sc, sc)));
+      spots.push([v.x, BANK, v.z]);
     }
+    this.plantPalms(spots);
+  }
+  /** Palms at the given spots: three shapes, instanced. */
+  plantPalms(spots, per = 12) {
+    const kinds = [0, 1, 2].map(() => this.palmGeo(rand(10, 15))), lists = [[], [], []];
+    for (const [x, y, z] of spots) {
+      const k = Math.floor(rand(0, 3)), sc = rand(0.85, 1.2);
+      lists[k].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, rand(0, 6.28)), new THREE.Vector3(sc, sc, sc)));
+    }
+    const { trunk, leaf } = this.palmMats();
+    kinds.forEach((k, i) => { this.instances(k.trunk, trunk, lists[i], per); this.instances(k.leaf, leaf, lists[i], per); });
+  }
+  palmMats() {
     const warm = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.30, 0.17, 0.07);'); };
-    const trunk = lampLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), warm, 'palm');
-    const leaf = lampLit(new THREE.MeshStandardMaterial({ map: chaseMap('frond'), alphaTest: 0.35, side: THREE.DoubleSide, vertexColors: true, roughness: 0.6 }), warm, 'palm');
-    kinds.forEach((k, i) => { this.instances(k.trunk, trunk, lists[i], 12); this.instances(k.leaf, leaf, lists[i], 12); });
+    return this.palmM ||= {
+      trunk: lampLit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), warm, 'palm'),
+      leaf: lampLit(new THREE.MeshStandardMaterial({ map: chaseMap('frond'), alphaTest: 0.35, side: THREE.DoubleSide, vertexColors: true, roughness: 0.6 }), warm, 'palm'),
+    };
   }
   palmGeo(h) {
     const lean = rand(0.3, 1.1), la = rand(0, 6.28), at = (t) => new THREE.Vector3(Math.cos(la) * lean * t * t, h * t, Math.sin(la) * lean * t * t);
@@ -567,7 +591,7 @@ export class River {
     this.hidden.forEach((o) => { o.visible = false; });
     r.shadowMap.autoUpdate = false;
     // point sprites are sized in screen pixels, so shrink them to match the smaller picture
-    const pts = [this.halo.material, this.globeM, this.beacons.material].filter(Boolean), k = H / this.game.H;
+    const pts = this.sprites, k = H / this.game.H;
     pts.forEach((p) => { p.size *= k; }); setParticleResolution(H);
     r.setRenderTarget(this.rt); r.setScissorTest(false);
     r.render(this.scene, m);
@@ -582,17 +606,18 @@ export class River {
     const T = this.track;
     let best = this.s, bd = 1e9;
     for (let s = this.s - 40; s < this.s + 100; s += 7) { const o = T.sample(Math.max(0, s)), k = (o.x - p.x) ** 2 + (o.z - p.z) ** 2; if (k < bd) { bd = k; best = s; } }
-    const o = T.sample(Math.max(0, best)), d = Math.abs((p.x - o.x) * Math.cos(o.yaw) - (p.z - o.z) * Math.sin(o.yaw));
-    return d <= 12 ? 0 : (Math.min(d, 20) - 12) * 0.7;
+    const o = T.sample(Math.max(0, best)), q = (p.x - o.x) * Math.cos(o.yaw) - (p.z - o.z) * Math.sin(o.yaw), d = Math.abs(q);
+    return d <= 12 ? 0 : (Math.min(d, 20) - 12) * (q < 0 ? T.left : 0.7);
   }
 
   update(dt, s) {
     this.s = s;
     this.t += dt;
     this.uTime.value = this.t;
-    this.beacons.material.opacity = 0.25 + 0.75 * Math.pow(Math.max(0, Math.sin(this.t * 2.6)), 3);
+    if (this.beacons) this.beacons.material.opacity = 0.25 + 0.75 * Math.pow(Math.max(0, Math.sin(this.t * 2.6)), 3);
     // hand the six lamps nearest the action to the cars and props
     const near = this.lampPos.filter((l) => Math.abs(l.s - s - 28) < 124).sort((a, b) => Math.abs(a.s - s - 28) - Math.abs(b.s - s - 28));
+    this.near = near;
     lampUniforms.uLP.value.forEach((u, i) => (near[i] ? u.copy(near[i].p) : u.set(0, -999, 0)));
   }
 

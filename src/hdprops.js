@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { chaseMap } from './chaseassets.js';
 import { S } from './hdlook.js';
+import { hdProp } from './hdassets.js';
 import { Batch } from './batch.js';
 import { blobShadow } from './models.js';
 import { rand, pick } from './util.js';
@@ -134,4 +135,13 @@ export function hdPane() {
   const e = G('hedge', () => { const b = new Batch(), c = C(0x9fd8c8), q = [V(-1.5, -0.9, 0), V(1.5, -0.9, 0), V(1.5, 0.9, 0), V(-1.5, 0.9, 0)]; q.forEach((a, i) => b.beam(a, q[(i + 1) % 4], 0.012, c)); return b.geo(); });
   p.add(mesh(e, S(0xffffff, 0.2, 0, { vertexColors: true, emissive: 0x24443c })));
   return p;
+}
+
+/** Boardwalk stand that breaks into its pieces: 'surfboards', 'umbrella' or 'hotdog'. */
+export function hdStand(name) {
+  const g = new THREE.Group();
+  for (const m of [...hdProp(name, { lamp: true }).children]) g.add(m);
+  if (name === 'umbrella') g.children.forEach((m) => { m.material.color.setRGB(1.0, 0.86, 0.92); });
+  g.add(blobShadow(2.6, name === 'surfboards' ? 1.6 : 2.4));
+  return g;
 }

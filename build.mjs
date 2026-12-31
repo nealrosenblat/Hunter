@@ -21,11 +21,13 @@ const heads = Object.fromEntries(['hammer', 'delgado', 'captain', 'duke', 'vigor
   .map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/heads/${n}.glb`).toString('base64')}`]));
 const figs = Object.fromEntries(readdirSync('assets/figures').filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4))
   .map((n) => [n, `data:model/gltf-binary;base64,${readFileSync(`assets/figures/${n}.glb`).toString('base64')}`]));
-// the HD car chase: cars and textures
+// the HD scenes: cars, props and textures
 const MIME = { glb: 'model/gltf-binary', jpg: 'image/jpeg', webp: 'image/webp' };
 const chaseFiles = readdirSync('assets/chase').filter((f) => MIME[f.split('.').pop()]);
-const chase = Object.fromEntries(chaseFiles.map((f) => [f, `data:${MIME[f.split('.').pop()]};base64,${readFileSync(`assets/chase/${f}`).toString('base64')}`]));
-const headsScript = `<script>window.__HD_HEADS=${JSON.stringify(heads)};window.__HD_FIGS=${JSON.stringify(figs)};window.__HD_CHASE=${JSON.stringify(chase)};</script>\n`;
+const inline = (dir, files) => Object.fromEntries(files.map((f) => [f, `data:${MIME[f.split('.').pop()]};base64,${readFileSync(`${dir}/${f}`).toString('base64')}`]));
+const setFiles = readdirSync('assets/hd').filter((f) => MIME[f.split('.').pop()]);
+const chase = inline('assets/chase', chaseFiles), set = inline('assets/hd', setFiles);
+const headsScript = `<script>window.__HD_HEADS=${JSON.stringify(heads)};window.__HD_FIGS=${JSON.stringify(figs)};window.__HD_CHASE=${JSON.stringify(chase)};window.__HD_SET=${JSON.stringify(set)};</script>\n`;
 const html = readFileSync('index.html', 'utf8')
   .replace(/<link rel="stylesheet" href="style.css">/, () => `<style>\n${css}\n</style>`)
   .replace(/<link rel="(manifest|apple-touch-icon|icon)"[^>]*>\n?/g, '')
@@ -56,4 +58,6 @@ for (const dir of ['assets/heads', 'assets/figures']) {
 }
 mkdirSync('www/assets/chase', { recursive: true });
 for (const f of chaseFiles) copyFileSync(`assets/chase/${f}`, `www/assets/chase/${f}`);
+mkdirSync('www/assets/hd', { recursive: true });
+for (const f of setFiles) copyFileSync(`assets/hd/${f}`, `www/assets/hd/${f}`);
 console.log(`www/  (app build: index.html + ${readdirSync('www/assets/heads').length + readdirSync('www/assets/figures').length} character models)`);

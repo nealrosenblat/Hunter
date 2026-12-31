@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Scene } from '../scene.js';
 import { FX } from '../fx.js';
 import { sky, skylineRing, palm, building, streetLight, LA_COLORS, makeSign } from '../env.js';
-import { makeBrougham, makeSportsCar, makeWagon, Rig, SPECS, M, B, box, cardboardStack, shoppingCart, fruitCart, barrel, tireStack, glassPane } from '../models.js';
+import { makeBrougham, makeSportsCar, makeWagon, Rig, SPECS, M, B, box, cardboardStack, shoppingCart, fruitCart, barrel, tireStack, glassPane, dancerFigure } from '../models.js';
 import { tex, texR, texFresh } from '../textures.js';
 import { clamp, lerp, rand, pick, damp, wrapAngle, fmtMoney } from '../util.js';
 import { addCollateral } from '../stats.js';
@@ -10,15 +10,18 @@ import { figure } from '../figures.js';
 import { chaseAssetsReady } from '../chaseassets.js';
 import { River } from '../river.js';
 import { hdBrougham, hdSportsCar, hdWagon } from '../hdcars.js';
-import { hdBoxes, hdDrum, hdTires, hdCart, hdFruitCart, hdPane } from '../hdprops.js';
+import { hdBoxes, hdDrum, hdTires, hdCart, hdFruitCart, hdPane, hdStand } from '../hdprops.js';
+import { hdReady } from '../hdassets.js';
+import { Boardwalk } from '../boardwalk.js';
 
 const FLOOR = 12, SLOPE = 0.7, WALL = 19.2;
-const heightAt = (d) => { const a = Math.abs(d); return a <= FLOOR ? 0 : (Math.min(a, 20) - FLOOR) * SLOPE; };
+const heightAt = (d, left = SLOPE) => { const a = Math.abs(d); return a <= FLOOR ? 0 : (Math.min(a, 20) - FLOOR) * (d < 0 ? left : SLOPE); };
 const CAR_HL = 2.55, CAR_HW = 1.0;
 const ESCAPE_GAP = 170;
 
 class Track {
   constructor(bend = 0.45) {
+    this.left = SLOPE;   // steepness of the d < 0 side (looks only; the driving doesn't use it)
     const pts = [new THREE.Vector3(0, 0, -80), new THREE.Vector3(0, 0, 0)];
     let x = 0, z = 0, h = 0;
     for (let i = 0; i < 22; i++) {
@@ -50,7 +53,7 @@ class Track {
   /** world position for track coords; returns track yaw */
   world(s, d, out, yOff = 0) {
     const p = this.sample(s);
-    out.set(p.x + Math.cos(p.yaw) * d, heightAt(d) + yOff, p.z - Math.sin(p.yaw) * d);
+    out.set(p.x + Math.cos(p.yaw) * d, heightAt(d, this.left) + yOff, p.z - Math.sin(p.yaw) * d);
     return p.yaw;
   }
 }
@@ -85,16 +88,16 @@ export class ChaseScene extends Scene {
     this.ep = this.params.ep === 2 ? 2 : 1;
     this.T = EP[this.ep];
     this.track = new Track(this.ep === 2 ? 0.3 : 0.45);
-    this.hd = this.ep === 1 && chaseAssetsReady() && g.gfx.hd;   // the photoreal river; otherwise the classic one
+    this.hd = (this.ep === 2 ? hdReady() : chaseAssetsReady()) && g.gfx.hd;   // the photoreal river or boardwalk; otherwise the classic one
     this.buildWorld();
     this.fx = new FX(this.scene, { lights: 2, hq: this.hd });
-    if (this.hd) { this.fx.groundY = (p) => this.river.groundAt(p); this.look = { film: 1.0, bloom: 0.42, bloomFrom: 0.9, bloomRadius: 0.7, blur: 0 }; }
+    if (this.hd) { this.fx.groundY = (p) => this.river.groundAt(p); this.look = { film: 1.0, bloom: 0.42, bloomFrom: 0.9, bloomRadius: 0.7, blur: 0 }; if (this.ep === 2) this.look.bloom = 0.5; }
     this.fx.setScale(g.H * 0.85);
 
     this.car = this.hd ? hdBrougham() : makeBrougham();
     this.scene.add(this.car.root);
     this.pc = { s: 40, d: -4, psi: 0, v: 0, damage: 0, hitCD: 0, wallCD: 0, ramCD: 0, roll: 0, pitch: 0, steer: 0, broke: new Set() };
-    this.dukeCar = this.hd ? hdSportsCar() : this.ep === 2 ? makeSportsCar(0xfaf8f4, '#ff3fa4') : makeSportsCar();
+    this.dukeCar = this.hd ? hdSportsCar(this.ep === 2) : this.ep === 2 ? makeSportsCar(0xfaf8f4, '#ff3fa4') : makeSportsCar();
     this.scene.add(this.dukeCar.root);
     this.duke = { s: 76, d: 2, v: 0, targetD: 2, psi: 0, grit: 100, weaveT: 2, goonT: 4, spin: 0, wrecked: false };
     this.shots = [];
@@ -122,6 +125,7 @@ export class ChaseScene extends Scene {
 
   // ------------------------------------------------------------------ world
   buildWorld() {
+    if (this.hd && this.ep === 2) { this.track.left = 0.2; this.river = new Boardwalk(this.game, this.scene, this.track); this.bridges = this.river.bridges; return; }
     if (this.ep === 2) return this.buildBoardwalk();
     if (this.hd) { this.river = new River(this.game, this.scene, this.track); this.bridges = this.river.bridges; return; }
     const s = this.scene, T = this.track;
@@ -341,6 +345,7 @@ export class ChaseScene extends Scene {
       for (let sv = 330; sv < T.length - 250; sv += rand(300, 420)) {
         const layout = pick([[-7], [7], [-8, 8], [0]]);
         for (const d of layout) {
+          if (this.hd) { this.obs.push({ type: 'pillar', s: sv, d, r: 1.2, rl: 1.2, alive: true, solid: true, mesh: this.river.planter(sv, d) }); this.bridges.push(sv); continue; }
           const g = new THREE.Group();
           const pot = box(2.2, 1.0, 2.2, M(0xc8a888, { map: tex('concreteDark') })); pot.position.y = 0.5; g.add(pot);
           const p = palm(rand(9, 12)); p.position.y = 1.0; g.add(p);
@@ -390,36 +395,42 @@ export class ChaseScene extends Scene {
       }
       case 'surf': {
         o.mesh = new THREE.Group();
+        if (this.hd) o.mesh = hdStand('surfboards'); else {
         const rack = box(0.15, 1.4, 1.8, M(0x8a5a2a)); rack.position.y = 0.7; o.mesh.add(rack);
         for (let i = 0; i < 4; i++) {
           const b = box(0.12, 2.6, 0.55, M(pick([0xff3fa4, 0x3ef2ff, 0xffd23f, 0xffffff, 0xff8a3d])));
           b.position.set(rand(-0.25, 0.25) + (i - 1.5) * 0.18, 1.3, (i - 1.5) * 0.4); b.rotation.x = rand(-0.12, 0.12);
           o.mesh.add(b);
         }
+        }
         o.r = 0.9; o.value = 450; o.label = 'SURFBOARDS';
         break;
       }
       case 'umbrella': {
         o.mesh = new THREE.Group();
+        if (this.hd) o.mesh = hdStand('umbrella'); else {
         const pole = box(0.06, 2.2, 0.06, M(0xffffff)); pole.position.y = 1.1; o.mesh.add(pole);
         const top = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.6, 8), M(pick([0xff3fa4, 0x3ef2ff, 0xffd23f]))); top.position.y = 2.3; o.mesh.add(top);
         const cooler = box(0.7, 0.45, 0.45, M(0x2a6ad8)); cooler.position.set(0.5, 0.23, 0.3); o.mesh.add(cooler);
         const chair = box(0.6, 0.08, 1.2, M(0xfff0a0)); chair.position.set(-0.5, 0.35, 0); chair.rotation.x = 0.3; o.mesh.add(chair);
+        }
         o.r = 0.9; o.value = 90; o.label = 'BEACH UMBRELLA';
         break;
       }
       case 'hotdog': {
         o.mesh = new THREE.Group();
+        if (this.hd) o.mesh = hdStand('hotdog'); else {
         const cart = box(1.0, 1.0, 1.8, M(0xe8e8e0)); cart.position.y = 0.75; o.mesh.add(cart);
         const dog = box(0.4, 0.4, 1.4, M(0xc0502a)); dog.position.y = 1.45; o.mesh.add(dog);
         const umb = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.5, 8), M(0xffd23f)); umb.position.y = 2.4; o.mesh.add(umb);
         const pole = box(0.05, 1.2, 0.05, M(0x888888)); pole.position.y = 1.85; o.mesh.add(pole);
+        }
         o.r = 0.8; o.rl = 1.0; o.value = 900; o.label = 'HOT DOG STAND';
         break;
       }
       case 'skates': {
         o.mesh = new THREE.Group();
-        const sk = new Rig({ scale: 0.95, skin: 0xf0c0a0, hair: 0xf0d070, hairStyle: 'headband', jacket: 0xf0c0a0, shirt: 0xff3fa4, pants: 0x3ef2ff, shoes: 0xffffff, legWarmers: 0xffd23f, face: { mouth: 'grin', lashes: true, lipstick: true }, gun: null });
+        const sk = new Rig({ scale: 0.95, skin: 0xf0c0a0, hair: 0xf0d070, hairStyle: 'headband', jacket: 0xf0c0a0, shirt: 0xff3fa4, pants: 0x3ef2ff, shoes: 0xffffff, legWarmers: 0xffd23f, face: { mouth: 'grin', lashes: true, lipstick: true }, gun: null, ...(this.hd ? dancerFigure() : {}) });
         sk.root.rotation.y = Math.PI / 2;
         o.mesh.add(sk.root);
         o.rig = sk; o.r = 0.5; o.value = 0; o.label = ''; o.vd = rand(-3, 3) || 2;
@@ -810,7 +821,7 @@ export class ChaseScene extends Scene {
     }
 
     // ---- car visuals
-    const onSlope = Math.abs(pc.d) > FLOOR ? Math.sign(pc.d) * Math.atan(SLOPE) * Math.min(1, (Math.abs(pc.d) - FLOOR) / 1.5) : 0;
+    const onSlope = Math.abs(pc.d) > FLOOR ? Math.sign(pc.d) * Math.atan(pc.d < 0 ? this.track.left : SLOPE) * Math.min(1, (Math.abs(pc.d) - FLOOR) / 1.5) : 0;
     pc.roll = damp(pc.roll, onSlope + pc.steer * 0.05 * (pc.v / 50), 8, dt);
     pc.pitch = damp(pc.pitch, (thr - brk) * -0.025, 5, dt);
     this.placeCar(this.car, pc.s, pc.d, pc.psi, pc.roll, pc.pitch);
@@ -865,7 +876,7 @@ export class ChaseScene extends Scene {
     this.look.blur = damp(this.look.blur, this.phase === 'drive' ? clamp((pc.v - 18) / 34, 0, 1) * 0.045 : 0, 4, dt);
     const spray = (car, v, d) => {
       if (v < 9) return;
-      const wet = Math.abs(d) < 3.8, n = Math.min(3, dt * (wet ? 60 : 16) * (v / 45));
+      const wet = this.ep === 1 && Math.abs(d) < 3.8, n = Math.min(3, dt * (wet ? 60 : 16) * (v / 45));
       for (let k = n; k > Math.random(); k--) {
         const w = car.wheels[2 + (Math.random() < 0.5 ? 0 : 1)];
         w.g.getWorldPosition(_v);
@@ -919,7 +930,7 @@ export class ChaseScene extends Scene {
     const step = clamp(duke.targetD - duke.d, -7 * dt, 7 * dt);
     duke.d += step;
     duke.psi = damp(duke.psi, Math.atan2(step / Math.max(dt, 1e-4), Math.max(duke.v, 1)) * 0.8, 6, dt);
-    const roll = Math.abs(duke.d) > FLOOR ? Math.sign(duke.d) * Math.atan(SLOPE) * Math.min(1, (Math.abs(duke.d) - FLOOR) / 1.5) : 0;
+    const roll = Math.abs(duke.d) > FLOOR ? Math.sign(duke.d) * Math.atan(duke.d < 0 ? this.track.left : SLOPE) * Math.min(1, (Math.abs(duke.d) - FLOOR) / 1.5) : 0;
     this.placeCar(this.dukeCar, duke.s, duke.d, duke.psi, roll, 0, duke.spin);
     for (const w of this.dukeCar.wheels) w.spin.rotation.x += (duke.v / 0.34) * dt;
     // duke plows through junk (not on your tab)
