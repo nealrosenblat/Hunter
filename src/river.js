@@ -621,5 +621,5 @@ export class River {
     lampUniforms.uLP.value.forEach((u, i) => (near[i] ? u.copy(near[i].p) : u.set(0, -999, 0)));
   }
 
-  dispose() { this.rt.dispose(); this.envRT.dispose(); this.ripple.dispose(); this.scene.environment = null; }
+  dispose() { lampUniforms.uLP.value.forEach((u) => u.set(0, -999, 0)); this.rt.dispose(); this.envRT.dispose(); this.ripple.dispose(); this.scene.environment = null; }
 }

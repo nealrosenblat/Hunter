@@ -7,6 +7,8 @@ import { makeSign } from '../env.js';
 import { Rig, SPECS, gymGoonSpec, M, B, box, cyl, texMat, blobShadow } from '../models.js';
 import { tex } from '../textures.js';
 import { rand, pick, dampAngle } from '../util.js';
+import { buildGym } from '../hdgym.js';
+import { hdProp } from '../hdassets.js';
 
 const GYM_CFG = {
   ...WAREHOUSE_CFG,
@@ -44,6 +46,7 @@ export class GymScene extends WarehouseScene {
   goonSpec() { return gymGoonSpec(); }
 
   // ------------------------------------------------------------------ level
+  buildHd() { buildGym(this); }
   build() {
     const s = this.scene;
     s.background = new THREE.Color(0x120a1a);
@@ -279,9 +282,11 @@ export class GymScene extends WarehouseScene {
 
   addBarrel(x, z) {
     const g = new THREE.Group();
+    if (this.hd) g.add(hdProp('proteintub')); else {
     const tub = cyl(0.42, 0.42, 1.15, 10, M(0xf4f4f4)); tub.position.y = 0.575; g.add(tub);
     const band = cyl(0.43, 0.43, 0.4, 10, M(0xff3fa4)); band.position.y = 0.6; g.add(band);
     const lid = cyl(0.44, 0.44, 0.1, 10, M(0x14b8b0)); lid.position.y = 1.2; g.add(lid);
+    }
     g.add(blobShadow(1.1, 1.1));
     g.position.set(x, 0, z);
     this.scene.add(g);
@@ -424,6 +429,8 @@ export class GymScene extends WarehouseScene {
       L.intensity = this.pumpOn ? 22 : 0;
       const a = this.t * (1.2 + i * 0.5) + i * 3;
       L.position.set(Math.cos(a) * 7, 3.2, 78 + Math.sin(a) * 6);
+      const I = this.hd && !this.pumpOn && this.idleLights[i];
+      if (I) { L.position.set(I[0], I[1], I[2]); L.intensity = I[3]; } else if (this.hd) L.intensity = 55;
     });
   }
 

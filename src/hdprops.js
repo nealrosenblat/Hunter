@@ -15,7 +15,7 @@ const C = (h) => new THREE.Color(h);
 const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); return o; };
 
 /** Box with softly rounded edges. */
-function roundBox(w, h, d, r = 0.03) {
+export function roundBox(w, h, d, r = 0.03) {
   const g = new THREE.BoxGeometry(w, h, d, 3, 3, 3), p = g.attributes.position, n = g.attributes.normal, a = V(w / 2 - r, h / 2 - r, d / 2 - r), c = V(0, 0, 0), q = V(0, 0, 0);
   for (let i = 0; i < p.count; i++) {
     q.fromBufferAttribute(p, i);

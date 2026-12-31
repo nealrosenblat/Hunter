@@ -7,6 +7,9 @@ import { tex, texR } from '../textures.js';
 import { clamp, rand, pick, damp, dampAngle, wrapAngle, resolveCircleBox, rayBox, rayCircle } from '../util.js';
 import { addCollateral } from '../stats.js';
 import { HD_ASSETS } from '../quality.js';
+import { hdReady } from '../hdassets.js';
+import { buildWarehouse } from '../hdwarehouse.js';
+import { hdDrum } from '../hdprops.js';
 
 const WEAPONS = {
   hammer: { name: 'GERALD · .44 MAGNUM', dmg: 100, interval: 0.55, mag: 6, reload: 1.7, spread: 0.015, sfx: 'magnum', cone: 0.45, knock: 9, pips: '●' },
@@ -64,9 +67,11 @@ export class WarehouseScene extends Scene {
     this.cutscene = true;
     this.over = false;
     this.discoOn = false;
-    this.fx = new FX(this.scene, { lights: 2 });
+    this.hd = hdReady() && g.gfx.hd;   // photoreal rooms; otherwise the classic ones
+    this.fx = new FX(this.scene, { lights: 2, hq: this.hd });
+    if (this.hd) this.look = { film: 1.0, bloom: 0.36, bloomFrom: 0.9, bloomRadius: 0.65, blur: 0 };
     this.fx.setScale(g.H * 0.85);
-    this.build();
+    if (this.hd) this.buildHd(); else this.build();
     this.spawnPlayers();
     this.spawnEnemies();
     this.cams = [new THREE.PerspectiveCamera(70, 1, 0.1, 200), new THREE.PerspectiveCamera(70, 1, 0.1, 200)];
@@ -80,6 +85,7 @@ export class WarehouseScene extends Scene {
 
   exit() {
     this.game.canvas.removeEventListener('pointerdown', this.onClick);
+    this.room?.dispose();
     super.exit();
   }
 
@@ -106,6 +112,7 @@ export class WarehouseScene extends Scene {
     this.addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h);
   }
 
+  buildHd() { buildWarehouse(this); }
   build() {
     const s = this.scene;
     s.background = new THREE.Color(0x0c0908);
@@ -258,7 +265,7 @@ export class WarehouseScene extends Scene {
   }
 
   addBarrel(x, z) {
-    const m = barrel();
+    const m = this.hd ? hdDrum() : barrel();
     m.position.set(x, 0, z);
     this.scene.add(m);
     const col = this.addCollider(x - 0.42, x + 0.42, z - 0.42, z + 0.42, 1.15, { barrel: true });
@@ -1283,10 +1290,13 @@ export class WarehouseScene extends Scene {
       }
       this.tiles.instanceColor.needsUpdate = true;
     }
+    if (this.room) { this.room.u.uSpin.value = -this.ball.rotation.y; this.room.u.uDisco.value = damp(this.room.u.uDisco.value, this.discoOn ? 1.0 : 0.35, 3, dt); }
     this.discoLights.forEach((L, i) => {
-      L.intensity = this.discoOn ? 26 : 0;
+      L.intensity = this.discoOn ? (this.hd ? 60 : 26) : 0;
       const a = this.t * (0.9 + i * 0.4) + i * 2;
       L.position.set(Math.cos(a) * 6, 3.5, 77 + Math.sin(a) * 5);
+      const I = this.hd && !this.discoOn && this.idleLights?.[i];
+      if (I) { L.position.set(I[0], I[1], I[2]); L.intensity = I[3]; }
     });
   }
 
@@ -1320,10 +1330,17 @@ export class WarehouseScene extends Scene {
   render() {
     const g = this.game;
     this.camSnap = false;
-    if (this.cutscene) return g.renderView(this.scene, this.cutCam, 0, 0, 1, 1);
+    if (this.cutscene) return this.view(this.cutCam, 0, 1);
     if (g.mode === 2) {
-      g.renderView(this.scene, this.cams[0], 0, 0, 0.5, 1);
-      g.renderView(this.scene, this.cams[1], 0.5, 0, 0.5, 1);
-    } else g.renderView(this.scene, this.cams[0], 0, 0, 1, 1);
+      this.view(this.cams[0], 0, 0.5, false);
+      this.view(this.cams[1], 0.5, 0.5, false);
+    } else this.view(this.cams[0], 0, 1);
   }
+  /** Draw one player's view. HD skips the rooms behind closed doors and mirrors the floor (not in split screen). */
+  view(cam, x, w, reflect = true) {
+    if (this.room) this.preRender(cam, reflect);
+    this.game.renderView(this.scene, cam, x, 0, w, 1);
+    if (this.room) this.room.end();
+  }
+  preRender(cam, reflect = true) { this.room.begin(cam, [...this.enemies, this.boss], reflect); }
 }
